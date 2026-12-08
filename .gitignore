@@ -1,0 +1,26 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+.turbo/
+.vite/
+*.tsbuildinfo
+
+# Environment & local databases
+.env
+.env.*
+!.env.example
+*.db
+*.db-journal
+*.sqlite
+
+# Local tooling & workspace artifacts
+.agents/
+.gemini/
+.claude/
+.cursor/
+.vscode/
+.idea/
+*.log
+coverage/
+skills-lock.json

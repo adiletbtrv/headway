@@ -1,0 +1,25 @@
+{
+  "name": "headway-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.30.3",
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,yellow \"pnpm --filter @headway/api dev\" \"pnpm --filter @headway/web dev\"",
+    "db:setup": "pnpm --filter @headway/api db:setup",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "build": "pnpm --filter @headway/engine build && pnpm --filter @headway/api build && pnpm --filter @headway/web build"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "esbuild",
+      "prisma"
+    ]
+  }
+}
