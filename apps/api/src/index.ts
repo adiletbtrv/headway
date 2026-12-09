@@ -3,7 +3,7 @@ import { prisma } from './db/prisma.js';
 import { buildServer } from './server.js';
 
 async function main(): Promise<void> {
-  const app = await buildServer();
+  const { app } = await buildServer();
 
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info(`${signal} received, shutting down`);
