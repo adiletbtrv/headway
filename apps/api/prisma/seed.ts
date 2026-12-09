@@ -77,7 +77,7 @@ async function seedUser() {
           lng: 74.6097,
           walkFromHomeMin: 5,
           walkFromCollegeMin: 4,
-          routeNumbers: '38,42,100',
+          routeNumbers: '10,12,38,42,100',
           direction: 'TO_COLLEGE',
         },
         {
@@ -86,7 +86,7 @@ async function seedUser() {
           lng: 74.6021,
           walkFromHomeMin: 8,
           walkFromCollegeMin: 5,
-          routeNumbers: '7,38',
+          routeNumbers: '7,10,18,38',
           direction: 'TO_COLLEGE',
         },
         {
@@ -95,7 +95,7 @@ async function seedUser() {
           lng: 74.6169,
           walkFromHomeMin: 11,
           walkFromCollegeMin: 6,
-          routeNumbers: '152,100',
+          routeNumbers: '12,21,135,152',
           direction: 'TO_COLLEGE',
         },
         {
@@ -104,7 +104,7 @@ async function seedUser() {
           lng: 74.6101,
           walkFromHomeMin: 6,
           walkFromCollegeMin: 5,
-          routeNumbers: '38,42,7',
+          routeNumbers: '8,12,17,21,38,42',
           direction: 'TO_HOME',
         },
         {
@@ -113,7 +113,7 @@ async function seedUser() {
           lng: 74.6003,
           walkFromHomeMin: 9,
           walkFromCollegeMin: 7,
-          routeNumbers: '100,152',
+          routeNumbers: '10,17,18,100,152',
           direction: 'TO_HOME',
         },
       ].map((s) => ({ ...s, userId: user.id })),

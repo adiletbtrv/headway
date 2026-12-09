@@ -1,38 +1,41 @@
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
 
-// SQLite keeps local setup zero-config. For Postgres/Supabase change the
-// provider to "postgresql"; every column type below maps cleanly.
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model UserProfile {
-  id                  String   @id @default(cuid())
-  telegramUserId      String   @unique
+  id                  String    @id @default(cuid())
+  telegramUserId      String    @unique
   firstName           String
   chatId              String?
-  basePrepMin         Int      @default(18)
-  safetyMarginMin     Int      @default(2)
-  eveningCheckinTime  String   @default("22:30")
-  morningLeadMin      Int      @default(30)
-  autoAlarmTagEnabled Boolean  @default(false)
-  providerMode        String   @default("AUTO")
-  simulatorScenario   String   @default("BUS_BUNCHING")
+  basePrepMin         Int       @default(18)
+  safetyMarginMin     Int       @default(2)
+  eveningCheckinTime  String    @default("22:30")
+  morningLeadMin      Int       @default(30)
+  autoAlarmTagEnabled Boolean   @default(false)
+  providerMode        String    @default("AUTO")
+  simulatorScenario   String    @default("BUS_BUNCHING")
   phaseOverride       String?
   collegeName         String
   collegeLat          Float
   collegeLng          Float
   homeLat             Float
   homeLng             Float
-  delayOffsetMin      Int      @default(0)
-  alarmLocked         Boolean  @default(false)
+  delayOffsetMin      Int       @default(0)
+  alarmLocked         Boolean   @default(false)
   tripStartedAt       DateTime?
-  skippedVehicleKeys  String   @default("")
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  skippedVehicleKeys  String    @default("")
+  lastMorningMsgId    Int?
+  lastEveningSentDate String?
+  lastExitSentDate    String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   schedule  ScheduleDay[]
   routines  RoutineModule[]
@@ -42,7 +45,7 @@ model UserProfile {
 }
 
 model ScheduleDay {
-  id                   String @id @default(cuid())
+  id                   String  @id @default(cuid())
   userId               String
   dayOfWeek            Int
   isClassDay           Boolean
@@ -57,13 +60,13 @@ model ScheduleDay {
 }
 
 model RoutineModule {
-  id         String  @id @default(cuid())
-  userId     String
-  key        String
-  title      String
+  id          String  @id @default(cuid())
+  userId      String
+  key         String
+  title       String
   durationMin Int
-  isEnabled  Boolean @default(false)
-  sortOrder  Int     @default(0)
+  isEnabled   Boolean @default(false)
+  sortOrder   Int     @default(0)
 
   user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -88,6 +91,7 @@ model StopConfig {
 
 model TrafficSnapshot {
   id           String   @id @default(cuid())
+  corridorKey  String   @default("bishkek-core")
   dayOfWeek    Int
   hour         Int
   trafficIndex Float
@@ -95,6 +99,7 @@ model TrafficSnapshot {
   source       String
   recordedAt   DateTime @default(now())
 
+  @@index([corridorKey, recordedAt(sort: Desc)])
   @@index([dayOfWeek, hour, recordedAt])
 }
 
@@ -118,11 +123,13 @@ model ScheduledReminder {
   id           String    @id @default(cuid())
   userId       String
   kind         String
+  status       String    @default("PENDING")
   message      String
   scheduledFor DateTime
   sentAt       DateTime?
 
   user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([status, scheduledFor])
   @@index([sentAt, scheduledFor])
 }
