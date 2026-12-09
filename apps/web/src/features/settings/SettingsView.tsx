@@ -118,33 +118,55 @@ export function SettingsView({ snapshot }: SettingsViewProps) {
         ))}
       </section>
 
-      {/* Compact live provider health badges */}
-      <section className="rounded-[24px] bg-[#121214] border border-white/[0.06] p-4">
-        <p className="text-[11px] uppercase tracking-[0.08em] text-[#8E8E93] mb-2.5">
-          Статус источников
-        </p>
-        <div className="grid grid-cols-3 gap-2">
+      {/* Compact live provider health cards with telemetry details */}
+      <section className="rounded-[24px] bg-[#121214] border border-white/[0.06] p-4 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <p className="text-[11px] uppercase tracking-[0.08em] text-[#8E8E93]">
+            Источники данных
+          </p>
+          <span className="text-[11px] text-[#8E8E93] tabular-nums">
+            {snapshot.bishkekTime} Бишкек
+          </span>
+        </div>
+        <div className="space-y-2">
           {[
-            { name: 'Погода', src: snapshot.providerHealth.weather.source },
-            { name: 'Автобусы', src: snapshot.providerHealth.transport.source },
-            { name: 'Пробки', src: snapshot.providerHealth.traffic.source },
-          ].map((item) => (
+            {
+              name: 'Менин Шаарым / GPS',
+              status: snapshot.providerHealth.transport,
+            },
+            {
+              name: '2GIS Пробки',
+              status: snapshot.providerHealth.traffic,
+            },
+            {
+              name: 'Open-Meteo',
+              status: snapshot.providerHealth.weather,
+            },
+          ].map(({ name, status }) => (
             <div
-              key={item.name}
-              className="rounded-xl bg-black/45 border border-white/[0.05] p-2.5 text-center"
+              key={name}
+              className="rounded-xl bg-black/45 border border-white/[0.05] px-3 py-2.5 flex items-center justify-between gap-2"
             >
-              <p className="text-[11px] text-[#8E8E93]">{item.name}</p>
-              <p
-                className={`text-[11px] font-bold uppercase mt-1 ${
-                  item.src === 'live'
-                    ? 'text-[#32D74B]'
-                    : item.src === 'cache'
-                      ? 'text-white'
-                      : 'text-[#F5A623]'
+              <div className="min-w-0">
+                <p className="text-[13px] font-medium text-white truncate">{name}</p>
+                <p className="text-[11px] text-[#8E8E93] truncate">
+                  {status.detail ?? status.source}
+                  {typeof status.latencyMs === 'number' && status.latencyMs > 0
+                    ? ` · ${status.latencyMs}мс`
+                    : ''}
+                </p>
+              </div>
+              <span
+                className={`shrink-0 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                  status.source === 'live'
+                    ? 'bg-[#32D74B]/15 text-[#32D74B]'
+                    : status.source === 'cache'
+                      ? 'bg-white/[0.12] text-white'
+                      : 'bg-[#F5A623]/15 text-[#F5A623]'
                 }`}
               >
-                {item.src}
-              </p>
+                {status.source === 'cache' ? 'LIVE' : status.source}
+              </span>
             </div>
           ))}
         </div>

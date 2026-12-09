@@ -5,7 +5,7 @@ import type {
   ProviderMode,
   SimulatorScenario,
 } from '@headway/engine';
-import { Check, Minus, Plus, Trash2 } from 'lucide-react';
+import { Check, Minus, Plus, Search, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { BottomSheet } from '../../components/ui/BottomSheet';
 import {
@@ -13,6 +13,7 @@ import {
   useCreateStop,
   useDeleteRoutineModule,
   useDeleteStop,
+  useTransportCatalog,
   useUpdateRoutineModule,
   useUpdateSettings,
   useUpsertSchedule,
@@ -61,8 +62,20 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
   // Add stop state
   const [newStopName, setNewStopName] = useState('');
   const [newStopWalk, setNewStopWalk] = useState(6);
-  const [newStopRoutes, setNewStopRoutes] = useState('38, 42');
+  const [newStopRoutes, setNewStopRoutes] = useState('10, 12, 38');
   const [newStopDir, setNewStopDir] = useState<Direction>('TO_COLLEGE');
+  const [catalogQuery, setCatalogQuery] = useState('');
+
+  const { data: catalog } = useTransportCatalog(activeSheet === 'settings-stops');
+  const filteredCatalogStops = (catalog?.stops ?? []).filter((st) => {
+    const q = catalogQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      st.name.toLowerCase().includes(q) ||
+      st.district.toLowerCase().includes(q) ||
+      st.routeNumbers.some((r) => r.includes(q))
+    );
+  });
 
   // Notifications state
   const [checkinTime, setCheckinTime] = useState(snapshot.user.eveningCheckinTime);
@@ -352,6 +365,69 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
                 </button>
               </div>
             ))}
+          </div>
+
+          <div className="rounded-2xl bg-black/50 border border-white/[0.08] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[12px] font-semibold text-white">
+                Каталог Бишкека (e-meria.kg)
+              </p>
+              {catalog && (
+                <span className="text-[10px] font-semibold text-[#32D74B] tabular-nums">
+                  {catalog.totalRoutes} маршр. · {catalog.liveVehiclesOnline} онлайн
+                </span>
+              )}
+            </div>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[#5E5E64] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Поиск остановки или маршрута (напр. 10, ЦУМ)"
+                value={catalogQuery}
+                onChange={(e) => setCatalogQuery(e.target.value)}
+                className="w-full h-9 rounded-xl bg-[#1B1B1F] pl-8 pr-3 text-[12px] text-white placeholder:text-[#5E5E64]"
+              />
+            </div>
+
+            <div className="max-h-40 overflow-y-auto space-y-1.5 scrollbar-none">
+              {filteredCatalogStops.slice(0, 6).map((catStop) => (
+                <div
+                  key={catStop.id}
+                  className="rounded-xl bg-[#1B1B1F] border border-white/[0.05] px-3 py-2 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-semibold text-white truncate">{catStop.name}</p>
+                    <p className="text-[11px] text-[#8E8E93] truncate">
+                      {catStop.district} · №{catStop.routeNumbers.join(', ')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptics.medium();
+                      createStop.mutate(
+                        {
+                          name: catStop.name,
+                          lat: catStop.lat,
+                          lng: catStop.lng,
+                          walkFromHomeMin: newStopWalk,
+                          walkFromCollegeMin: newStopWalk,
+                          routeNumbers: catStop.routeNumbers,
+                          direction: newStopDir,
+                        },
+                        {
+                          onSuccess: () => showToast(`Добавлена «${catStop.name}»`),
+                        }
+                      );
+                    }}
+                    className="shrink-0 h-7 px-2.5 rounded-lg bg-[#F5A623]/15 text-[#F5A623] text-[11px] font-semibold cursor-pointer"
+                  >
+                    + Добавить
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
 
           <form

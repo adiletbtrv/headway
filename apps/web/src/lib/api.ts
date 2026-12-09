@@ -5,11 +5,22 @@ import type {
   Direction,
   ProviderMode,
   SimulatorScenario,
+  TransportCatalogResponse,
 } from '@headway/engine';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getTelegramInitData } from './telegram';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? '/api';
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {
@@ -30,9 +41,28 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    throw new Error(`API ${res.status}: ${errText || res.statusText}`);
+    throw new ApiError(res.status, `API ${res.status}: ${errText || res.statusText}`);
   }
   return res.json() as Promise<T>;
+}
+
+export function useAppMeta() {
+  return useQuery({
+    queryKey: ['app-meta'],
+    queryFn: () =>
+      apiFetch<{ app: string; botUsername: string | null; authRequired: boolean }>('/v1/meta'),
+    staleTime: 10 * 60_000,
+    retry: 1,
+  });
+}
+
+export function useTransportCatalog(enabled = true) {
+  return useQuery({
+    queryKey: ['transport-catalog'],
+    queryFn: () => apiFetch<TransportCatalogResponse>('/v1/transport/catalog'),
+    enabled,
+    staleTime: 5 * 60_000,
+  });
 }
 
 export function snapshotQueryKey(direction?: Direction, targetArrival?: string | null) {

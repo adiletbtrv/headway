@@ -56,9 +56,25 @@ export function DashboardView({ snapshot, isFetching }: DashboardViewProps) {
   const best = snapshot.bestOption;
   const plan = snapshot.wakeUpPlan;
 
-  const isAnyLive =
-    snapshot.providerHealth.transport.source === 'live' ||
-    snapshot.providerHealth.traffic.source === 'live';
+  const isLiveDataFlowing =
+    snapshot.user.providerMode !== 'SIMULATOR' &&
+    (snapshot.providerHealth.transport.source !== 'simulator' ||
+      snapshot.providerHealth.traffic.source !== 'simulator' ||
+      snapshot.providerHealth.weather.source !== 'simulator');
+
+  const isDepotHours =
+    snapshot.user.providerMode !== 'SIMULATOR' &&
+    Boolean(snapshot.providerHealth.transport.depotMode) &&
+    (snapshot.providerHealth.transport.liveVehicleCount ?? 0) === 0;
+
+  const heroLiveMode =
+    snapshot.user.providerMode === 'SIMULATOR'
+      ? 'SIM'
+      : isDepotHours
+        ? 'DEPOT'
+        : isLiveDataFlowing
+          ? 'LIVE'
+          : 'SIM';
 
   const currentDirection = directionOverride ?? snapshot.direction;
   const toggleDirection = () => {
@@ -182,7 +198,7 @@ export function DashboardView({ snapshot, isFetching }: DashboardViewProps) {
   return (
     <div className="space-y-3">
       <HeroCard
-        isLive={isAnyLive}
+        liveMode={heroLiveMode}
         onStatusClick={() => openSheet('simulator')}
         onQuickToggle={toggleDirection}
         isRefreshing={isFetching}

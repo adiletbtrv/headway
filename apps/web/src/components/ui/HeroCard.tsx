@@ -5,8 +5,10 @@ import { useId } from 'react';
 import { haptics } from '../../lib/telegram';
 import { NumberTicker } from './NumberTicker';
 
+export type HeroLiveMode = 'LIVE' | 'DEPOT' | 'SIM';
+
 interface HeroCardProps {
-  isLive: boolean;
+  liveMode: HeroLiveMode;
   onStatusClick: () => void;
   onQuickToggle: () => void;
   isRefreshing: boolean;
@@ -30,7 +32,7 @@ const AMBIENT_TINT: Record<WeatherCondition, string> = {
 };
 
 export function HeroCard({
-  isLive,
+  liveMode,
   onStatusClick,
   onQuickToggle,
   isRefreshing,
@@ -125,10 +127,14 @@ export function HeroCard({
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                isLive ? 'bg-[#32D74B]' : 'bg-[#F5A623]'
+                liveMode === 'LIVE'
+                  ? 'bg-[#32D74B]'
+                  : liveMode === 'DEPOT'
+                    ? 'bg-[#8E8E93]'
+                    : 'bg-[#F5A623]'
               }`}
             />
-            {isLive ? 'LIVE' : 'SIM'}
+            {liveMode === 'LIVE' ? 'LIVE' : liveMode === 'DEPOT' ? 'ДЕПО' : 'SIM'}
           </button>
         </div>
 

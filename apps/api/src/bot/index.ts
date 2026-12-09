@@ -7,6 +7,7 @@ import {
 } from '@headway/engine';
 import type { PrismaClient } from '@prisma/client';
 import { Bot, InlineKeyboard } from 'grammy';
+import type { Update } from 'grammy/types';
 import type { Env } from '../config/env.js';
 import type { CommuteOrchestrator } from '../services/commute-orchestrator.js';
 import { ensureUserWithDefaults } from '../services/user-service.js';
@@ -26,6 +27,7 @@ function formatCrowdingLabel(level: 'FREE' | 'MODERATE' | 'PACKED'): string {
 
 export class HeadwayBot {
   private bot: Bot | null = null;
+  private initialized = false;
   private running = false;
   private readonly lastLiveTextByChat = new Map<string, { text: string; updatedAt: number }>();
 
@@ -34,6 +36,15 @@ export class HeadwayBot {
     private readonly db: PrismaClient,
     private readonly orchestrator: CommuteOrchestrator
   ) {}
+
+  private ensureBotInstance(): Bot | null {
+    if (!this.env.TELEGRAM_BOT_TOKEN.trim()) return null;
+    if (!this.bot) {
+      this.bot = new Bot(this.env.TELEGRAM_BOT_TOKEN);
+      this.registerHandlers(this.bot);
+    }
+    return this.bot;
+  }
 
   private buildLaunchKeyboard(includeQuickActions = true): InlineKeyboard {
     const kb = new InlineKeyboard();
@@ -96,14 +107,16 @@ export class HeadwayBot {
     if (best) {
       const leaveLine =
         best.liveLeaveInMin <= 0
-          ? 'Выходи сейчас'
+          ? 'Выходи сейчас!'
           : `Выход через ${Math.ceil(best.liveLeaveInMin)} мин`;
-      lines.push(`${leaveLine}`);
+      lines.push(leaveLine);
       lines.push(`Остановка: ${best.stopName} (${best.adjustedWalkMin} мин пешком)`);
       lines.push(
         `Автобус: №${best.routeNumber} через ${Math.round(best.etaMinutes)} мин · ${formatCrowdingLabel(best.crowdingLevel)}`
       );
-      lines.push(`Прибытие: ~${best.predictedArrivalTime}${best.isLate ? ` (опоздание ${best.lateByMin}м)` : ''}`);
+      lines.push(
+        `Прибытие: ~${best.predictedArrivalTime}${best.isLate ? ` (опоздание ${best.lateByMin}м)` : ''}`
+      );
       lines.push('');
       lines.push(best.reasonText);
     } else {
@@ -172,7 +185,11 @@ export class HeadwayBot {
       );
     });
 
-    bot.command('checkin', async (ctx) => {
+    const handleTomorrow = async (ctx: {
+      from?: { id: number; first_name: string };
+      chat?: { id: number };
+      reply: (text: string, opts?: { reply_markup?: InlineKeyboard }) => Promise<unknown>;
+    }) => {
       if (!ctx.from) return;
       await ensureUserWithDefaults(
         this.db,
@@ -183,9 +200,13 @@ export class HeadwayBot {
       const snapshot = await this.orchestrator.getSnapshot(String(ctx.from.id), ctx.from.first_name);
       const view = this.renderCheckinView(snapshot);
       await ctx.reply(view.text, { reply_markup: view.keyboard });
-    });
+    };
 
-    bot.command('morning', async (ctx) => {
+    const handleNow = async (ctx: {
+      from?: { id: number; first_name: string };
+      chat?: { id: number };
+      reply: (text: string, opts?: { reply_markup?: InlineKeyboard }) => Promise<unknown>;
+    }) => {
       if (!ctx.from) return;
       await ensureUserWithDefaults(
         this.db,
@@ -196,7 +217,12 @@ export class HeadwayBot {
       const snapshot = await this.orchestrator.getSnapshot(String(ctx.from.id), ctx.from.first_name);
       const view = this.renderMorningView(snapshot);
       await ctx.reply(view.text, { reply_markup: view.keyboard });
-    });
+    };
+
+    bot.command('checkin', handleTomorrow);
+    bot.command('tomorrow', handleTomorrow);
+    bot.command('morning', handleNow);
+    bot.command('now', handleNow);
 
     bot.command('home', async (ctx) => {
       if (!ctx.from) return;
@@ -211,6 +237,20 @@ export class HeadwayBot {
       });
       const view = this.renderHomeView(snapshot);
       await ctx.reply(view.text, { reply_markup: view.keyboard });
+    });
+
+    bot.command('settings', async (ctx) => {
+      if (!ctx.from) return;
+      await ensureUserWithDefaults(
+        this.db,
+        String(ctx.from.id),
+        ctx.from.first_name,
+        ctx.chat ? String(ctx.chat.id) : undefined
+      );
+      await ctx.reply(
+        '● Настройки расписания, остановок, модулей сборов и уведомлений доступны в Mini App:',
+        { reply_markup: this.buildLaunchKeyboard(false) }
+      );
     });
 
     bot.on('callback_query:data', async (ctx) => {
@@ -315,7 +355,9 @@ export class HeadwayBot {
           data: { tripStartedAt: new Date() },
         });
         await ctx.answerCallbackQuery('Режим поездки включён');
-        await ctx.reply('● Режим «В пути» активирован. Когда приедешь, оцени загруженность автобуса в приложении.');
+        await ctx.reply(
+          '● Режим «В пути» активирован. Когда приедешь, оцени загруженность автобуса в приложении.'
+        );
         return;
       }
 
@@ -327,6 +369,7 @@ export class HeadwayBot {
             data: {
               userId: hydrated.profile.id,
               kind: 'EXIT_SLOT',
+              status: 'PENDING',
               scheduledFor: remindAt,
               message: `● Пора собираться домой: выбранное окно выезда наступает через 10 мин.`,
             },
@@ -342,6 +385,11 @@ export class HeadwayBot {
         const [, rawLevel, routeNumber, stopId] = data.split(':');
         const level = CrowdingLevelSchema.safeParse(rawLevel);
         if (level.success && routeNumber && stopId) {
+          const ownsStop = hydrated.stops.some((s) => s.id === stopId);
+          if (!ownsStop) {
+            await ctx.answerCallbackQuery('Остановка не найдена');
+            return;
+          }
           const now = new Date();
           await this.db.commuteFeedback.create({
             data: {
@@ -382,17 +430,25 @@ export class HeadwayBot {
     }
   }
 
+  async handleWebhookUpdate(update: Update): Promise<void> {
+    const bot = this.ensureBotInstance();
+    if (!bot) return;
+    if (!this.initialized) {
+      await bot.init();
+      this.initialized = true;
+    }
+    await bot.handleUpdate(update);
+  }
+
   async start(): Promise<void> {
-    if (!this.env.TELEGRAM_BOT_TOKEN.trim()) {
+    const bot = this.ensureBotInstance();
+    if (!bot) {
       console.log('TELEGRAM_BOT_TOKEN is empty; skipping grammY polling (HTTP API active).');
       return;
     }
 
-    this.bot = new Bot(this.env.TELEGRAM_BOT_TOKEN);
-    this.registerHandlers(this.bot);
     this.running = true;
-
-    void this.bot.start({
+    void bot.start({
       onStart: (info) => {
         console.log(`grammY bot started as @${info.username}`);
       },
@@ -406,12 +462,19 @@ export class HeadwayBot {
     }
   }
 
-  async sendMessage(chatId: string, text: string, keyboard?: InlineKeyboard): Promise<void> {
-    if (!this.bot) return;
+  async sendMessage(chatId: string, text: string, keyboard?: InlineKeyboard): Promise<number | null> {
+    const bot = this.ensureBotInstance();
+    if (!bot) return null;
     try {
-      await this.bot.api.sendMessage(chatId, text, keyboard ? { reply_markup: keyboard } : undefined);
+      const sent = await bot.api.sendMessage(
+        chatId,
+        text,
+        keyboard ? { reply_markup: keyboard } : undefined
+      );
+      return sent.message_id;
     } catch (err) {
       console.error(`Failed to send Telegram message to ${chatId}:`, err);
+      return null;
     }
   }
 
@@ -420,7 +483,6 @@ export class HeadwayBot {
     alarmTime: string,
     includeTag: boolean
   ): Promise<void> {
-    if (!this.bot) return;
     const profile = await this.db.userProfile.findUnique({ where: { telegramUserId } });
     const chatId = profile?.chatId ?? telegramUserId;
     const tagLine = includeTag ? `\nALARM:${alarmTime}` : '';
@@ -430,10 +492,25 @@ export class HeadwayBot {
     );
   }
 
-  async sendEveningCheckinToUser(telegramUserId: string, firstName: string, chatId: string): Promise<void> {
-    if (!this.bot) return;
+  async sendEveningCheckinToUser(
+    telegramUserId: string,
+    firstName: string,
+    chatId: string
+  ): Promise<void> {
     const snapshot = await this.orchestrator.getSnapshot(telegramUserId, firstName);
     const view = this.renderCheckinView(snapshot);
+    await this.sendMessage(chatId, view.text, view.keyboard);
+  }
+
+  async sendHomeDepartureToUser(
+    telegramUserId: string,
+    firstName: string,
+    chatId: string
+  ): Promise<void> {
+    const snapshot = await this.orchestrator.getSnapshot(telegramUserId, firstName, {
+      direction: 'TO_HOME',
+    });
+    const view = this.renderHomeView(snapshot);
     await this.sendMessage(chatId, view.text, view.keyboard);
   }
 }

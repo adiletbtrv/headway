@@ -1,19 +1,11 @@
-import { HeadwayBot } from './bot/index.js';
 import { env } from './config/env.js';
 import { prisma } from './db/prisma.js';
 import { CommuteScheduler } from './jobs/scheduler.js';
-import { createProviders } from './providers/index.js';
 import { buildServer } from './server.js';
-import { CommuteOrchestrator } from './services/commute-orchestrator.js';
 
 async function main(): Promise<void> {
-  const providers = createProviders(env, prisma);
-  const orchestrator = new CommuteOrchestrator(prisma, providers);
-  const bot = new HeadwayBot(env, prisma, orchestrator);
-
-  const { app } = await buildServer({
+  const { app, providers, bot } = await buildServer({
     db: prisma,
-    providers,
     onAlarmLocked: async (telegramUserId, alarmTime, includeTag) => {
       await bot.sendAlarmConfirmation(telegramUserId, alarmTime, includeTag);
     },
