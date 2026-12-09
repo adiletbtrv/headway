@@ -20,5 +20,14 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ['react', 'react-dom'],
+          motion: ['motion'],
+          query: ['@tanstack/react-query', 'zustand'],
+        },
+      },
+    },
   },
 });

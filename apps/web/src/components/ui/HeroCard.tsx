@@ -173,10 +173,10 @@ export function HeroCard({
         <p className="text-[11px] font-medium uppercase tracking-[0.09em] text-[#B5B8BE] mb-1.5">
           {eyebrow}
         </p>
-        <div className="flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-3 flex-nowrap">
           <NumberTicker
             value={primaryMetric}
-            className="text-[44px] leading-[1.02] font-bold tracking-[-0.03em] text-white"
+            className="text-[42px] sm:text-[44px] leading-[1.02] font-bold tracking-[-0.03em] text-white shrink-0"
           />
 
           <button
@@ -192,7 +192,7 @@ export function HeroCard({
           </button>
 
           {subCaption && (
-            <span className="text-[13px] font-medium text-[#C8CBD1] tabular-nums ml-auto">
+            <span className="text-[13px] font-medium text-[#C8CBD1] tabular-nums ml-auto truncate">
               {subCaption}
             </span>
           )}

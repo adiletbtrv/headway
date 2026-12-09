@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 interface NumberTickerProps {
   value: string;
@@ -6,6 +6,12 @@ interface NumberTickerProps {
 }
 
 export function NumberTicker({ value, className = '' }: NumberTickerProps) {
+  const reduced = useReducedMotion();
+
+  if (reduced) {
+    return <span className={`inline-flex align-baseline tabular-nums ${className}`}>{value}</span>;
+  }
+
   return (
     <span className={`inline-flex overflow-hidden align-baseline tabular-nums ${className}`}>
       <AnimatePresence mode="popLayout" initial={false}>
