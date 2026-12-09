@@ -3,6 +3,7 @@ import { ArrowLeftRight, Plus, RefreshCw } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useId } from 'react';
 import { haptics } from '../../lib/telegram';
+import { HeadwayLogo } from './HeadwayLogo';
 import { NumberTicker } from './NumberTicker';
 
 export type HeroLiveMode = 'LIVE' | 'DEPOT' | 'SIM';
@@ -113,9 +114,12 @@ export function HeroCard({
       {/* Top row: Brand + live/sim pill on left; direction/refresh + avatar on right */}
       <div className="relative z-10 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="text-[18px] font-semibold tracking-[-0.015em] text-white">
-            Headway
-          </span>
+          <div className="flex items-center gap-2 min-w-0">
+            <HeadwayLogo variant="mark" size={20} pulseDot={isRefreshing} />
+            <span className="text-[18px] leading-none font-semibold tracking-[-0.015em] text-white">
+              Headway
+            </span>
+          </div>
           <button
             type="button"
             onClick={() => {

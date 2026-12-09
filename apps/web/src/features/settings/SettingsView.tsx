@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { phaseLabel, scenarioLabel } from '../../lib/format';
 import { getTelegramUserDisplay, haptics } from '../../lib/telegram';
+import { HeadwayLogo } from '../../components/ui/HeadwayLogo';
 import { useUiStore, type ActiveSheet } from '../../store/ui-store';
 import { SettingsSheets } from './SettingsSheets';
 
@@ -171,6 +172,11 @@ export function SettingsView({ snapshot }: SettingsViewProps) {
           ))}
         </div>
       </section>
+
+      <footer className="pt-2 pb-1 flex items-center justify-center gap-2 text-[12px] text-[#5E5E64]">
+        <HeadwayLogo variant="mark" size={16} />
+        <span>Headway · Бишкек</span>
+      </footer>
 
       <SettingsSheets snapshot={snapshot} />
     </div>

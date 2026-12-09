@@ -1,6 +1,7 @@
 import { ExternalLink } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { GlassDock } from './components/ui/GlassDock';
+import { HeadwayLogo } from './components/ui/HeadwayLogo';
 import { DashboardView } from './features/dashboard/DashboardView';
 import { DepartureView } from './features/departure/DepartureView';
 import { RadarView } from './features/radar/RadarView';
@@ -35,9 +36,8 @@ export function App() {
               'linear-gradient(145deg, #25272C 0%, #15161A 52%, #0D0E10 100%)',
           }}
         >
-          <div className="inline-flex items-center gap-2 rounded-full bg-black/40 border border-white/[0.10] px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#F5A623]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#32D74B]" />
-            Telegram Mini App
+          <div className="flex justify-center">
+            <HeadwayLogo variant="badge" size={64} />
           </div>
 
           <div className="space-y-2">
@@ -71,14 +71,12 @@ export function App() {
         style={{ paddingTop: 'max(14px, env(safe-area-inset-top))' }}
       >
         {isLoading && !snapshot ? (
-          <div className="space-y-3 animate-pulse" aria-busy="true">
-            <div className="h-[200px] rounded-[28px] bg-[#121214]" />
-            <div className="grid grid-cols-2 gap-3">
-              <div className="h-[162px] rounded-[24px] bg-[#121214]" />
-              <div className="h-[162px] rounded-[24px] bg-[#121214]" />
-              <div className="h-[162px] rounded-[24px] bg-[#121214]" />
-              <div className="h-[162px] rounded-[24px] bg-[#121214]" />
-            </div>
+          <div
+            className="min-h-[68dvh] flex flex-col items-center justify-center gap-4"
+            aria-busy="true"
+            aria-label="Загрузка Headway"
+          >
+            <HeadwayLogo variant="badge" size={48} pulseDot />
           </div>
         ) : isError || !snapshot ? (
           <div className="rounded-[24px] bg-[#121214] border border-white/[0.08] p-6 text-center space-y-3 mt-6">
