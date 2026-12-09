@@ -73,7 +73,9 @@ export class TwoGisTrafficAdapter implements ITrafficProvider {
   private readonly osrmBreaker = new CircuitBreaker('osrm-routing');
 
   private jamCache: { score: number; fetchedAt: number } | null = null;
+  private jamInFlight: Promise<{ score: number; fromCache: boolean }> | null = null;
   private osrmCache = new Map<string, { durationSec: number; distanceKm: number; fetchedAt: number }>();
+  private osrmInFlight = new Map<string, Promise<{ durationSec: number; distanceKm: number } | null>>();
 
   private lastSource: TrafficSnapshot['source'] = 'simulator';
   private lastUpdatedAt = new Date(0).toISOString();
@@ -91,22 +93,30 @@ export class TwoGisTrafficAdapter implements ITrafficProvider {
     if (this.jamCache && nowMs - this.jamCache.fetchedAt < JAM_CACHE_TTL_MS) {
       return { score: this.jamCache.score, fromCache: true };
     }
+    if (this.jamInFlight) return this.jamInFlight;
 
     const url = `${this.options.jamScoresUrl}?view=74.297,42.988,74.811,42.758&z=11`;
-    const raw = await this.breaker.exec((signal) =>
-      fetchJson(url, {
-        headers: {
-          Accept: 'application/json',
-          Origin: 'https://2gis.kg',
-          Referer: 'https://2gis.kg/',
-        },
-        signal,
+    this.jamInFlight = this.breaker
+      .exec((signal) =>
+        fetchJson(url, {
+          headers: {
+            Accept: 'application/json',
+            Origin: 'https://2gis.kg',
+            Referer: 'https://2gis.kg/',
+          },
+          signal,
+        })
+      )
+      .then((raw) => {
+        const score = parseTwoGisJamScore(raw);
+        this.jamCache = { score, fetchedAt: Date.now() };
+        return { score, fromCache: false };
       })
-    );
+      .finally(() => {
+        this.jamInFlight = null;
+      });
 
-    const score = parseTwoGisJamScore(raw);
-    this.jamCache = { score, fetchedAt: nowMs };
-    return { score, fromCache: false };
+    return this.jamInFlight;
   }
 
   private async fetchOsrmFreeFlow(
@@ -120,21 +130,31 @@ export class TwoGisTrafficAdapter implements ITrafficProvider {
       return { durationSec: cached.durationSec, distanceKm: cached.distanceKm };
     }
 
-    try {
-      const url = `${this.options.osrmRouteUrl}/${origin.lng},${origin.lat};${dest.lng},${dest.lat}?overview=false`;
-      const raw = await this.osrmBreaker.exec((signal) => fetchJson(url, { signal }));
-      const parsed = OsrmRouteResponseSchema.parse(raw);
-      const route = parsed.routes[0]!;
-      const distanceKm = Math.round((route.distance / 1000) * 10) / 10;
-      this.osrmCache.set(cacheKey, {
-        durationSec: route.duration,
-        distanceKm,
-        fetchedAt: nowMs,
-      });
-      return { durationSec: route.duration, distanceKm };
-    } catch {
-      return null;
-    }
+    const pending = this.osrmInFlight.get(cacheKey);
+    if (pending) return pending;
+
+    const promise = (async () => {
+      try {
+        const url = `${this.options.osrmRouteUrl}/${origin.lng},${origin.lat};${dest.lng},${dest.lat}?overview=false`;
+        const raw = await this.osrmBreaker.exec((signal) => fetchJson(url, { signal }));
+        const parsed = OsrmRouteResponseSchema.parse(raw);
+        const route = parsed.routes[0]!;
+        const distanceKm = Math.round((route.distance / 1000) * 10) / 10;
+        this.osrmCache.set(cacheKey, {
+          durationSec: route.duration,
+          distanceKm,
+          fetchedAt: Date.now(),
+        });
+        return { durationSec: route.duration, distanceKm };
+      } catch {
+        return null;
+      }
+    })().finally(() => {
+      this.osrmInFlight.delete(cacheKey);
+    });
+
+    this.osrmInFlight.set(cacheKey, promise);
+    return promise;
   }
 
   private async inferTrend(now: Date, currentIndex: number): Promise<TrafficTrend> {
@@ -206,8 +226,8 @@ export class TwoGisTrafficAdapter implements ITrafficProvider {
 
     // Tier 1: Live 2GIS Bishkek traffic score + Tier 2: OSRM road duration.
     try {
-      const origin = ctx.originCoords ?? { lat: 42.8427, lng: 74.6097 };
-      const dest = ctx.destCoords ?? { lat: 42.8759, lng: 74.5998 };
+      const origin = ctx.originCoords ?? { lat: 42.845971, lng: 74.633908 };
+      const dest = ctx.destCoords ?? { lat: 42.856652, lng: 74.681345 };
 
       const [jam, osrm] = await Promise.all([
         this.fetchLiveJamScore(),

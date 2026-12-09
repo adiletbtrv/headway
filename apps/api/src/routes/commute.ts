@@ -34,6 +34,10 @@ export async function registerCommuteRoutes(
   deps: CommuteRouteDeps
 ): Promise<void> {
   app.addHook('preHandler', requireTelegramAuth);
+  app.addHook('onSend', async (_request, reply, payload) => {
+    reply.header('Cache-Control', 'no-store');
+    return payload;
+  });
 
   app.get('/api/v1/transport/catalog', async (_request, reply) => {
     if (!deps.providers.transport.getCatalog) {

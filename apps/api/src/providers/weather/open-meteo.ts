@@ -67,6 +67,7 @@ function simulatedWeather(ctx: ProviderContext): WeatherSnapshot {
 export class OpenMeteoWeatherAdapter implements IWeatherProvider {
   private readonly breaker = new CircuitBreaker('open-meteo');
   private cached: { value: WeatherSnapshot; fetchedAt: number } | null = null;
+  private inFlight: Promise<WeatherSnapshot> | null = null;
   private lastSource: WeatherSnapshot['source'] = 'simulator';
   private lastUpdatedAt = new Date(0).toISOString();
   private lastLatencyMs = 0;
@@ -89,8 +90,17 @@ export class OpenMeteoWeatherAdapter implements IWeatherProvider {
 
     const started = Date.now();
     try {
-      const fresh = await this.fetchLive(ctx.now);
-      this.cached = { value: fresh, fetchedAt: now };
+      if (!this.inFlight) {
+        this.inFlight = this.fetchLive(ctx.now)
+          .then((fresh) => {
+            this.cached = { value: fresh, fetchedAt: Date.now() };
+            return fresh;
+          })
+          .finally(() => {
+            this.inFlight = null;
+          });
+      }
+      const fresh = await this.inFlight;
       return this.track(fresh, Date.now() - started);
     } catch {
       if (this.cached) {

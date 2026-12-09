@@ -12,20 +12,24 @@ import { fetchJson, fillUrlTemplate } from '../http.js';
 import type { ITransportProvider, ProviderStatusInfo, TransportContext } from '../types.js';
 import { BishkekSimulatorAdapter } from './bishkek-simulator.js';
 
-const LIVE_GPS_CACHE_TTL_MS = 18_000;
+const LIVE_GPS_CACHE_TTL_MS = 25_000;
 const CATALOG_CACHE_TTL_MS = 30 * 60_000;
 const MAX_APPROACH_DISTANCE_M = 9_500;
 const ROAD_TORTUOSITY_FACTOR = 1.28;
 
 // Curated real Bishkek stops with accurate WGS84 coordinates for the Settings picker.
 export const BISHKEK_CATALOG_STOPS: TransportCatalogStop[] = [
+  { id: 'cat-ulan-mkr', name: 'Улан микрорайон', district: 'Октябрьский (Улан-2)', lat: 42.8427, lng: 74.6345, routeNumbers: ['105'] },
+  { id: 'cat-ulan-akhunbaeva', name: 'Микрорайон Улан (Ахунбаева)', district: 'Октябрьский (Улан-2)', lat: 42.8415, lng: 74.6395, routeNumbers: ['6'] },
+  { id: 'cat-technopark', name: 'ТЦ Технопарк', district: 'Октябрьский (Анкара)', lat: 42.8560, lng: 74.6366, routeNumbers: ['5', '7Т', '33', '57', '102'] },
+  { id: 'cat-lyceum-18', name: 'Лицей №18 (Анкара)', district: 'Октябрьский (Анкара 87)', lat: 42.8569, lng: 74.6774, routeNumbers: ['5', '6', '7Т', '33', '57', '102', '105'] },
+  { id: 'cat-alatoo-uni', name: 'Университет Ала-Тоо (Тунгуч)', district: 'Октябрьский', lat: 42.8559, lng: 74.6808, routeNumbers: ['6', '7Т', '57', '102', '105'] },
   { id: 'cat-akhunbaeva-sov', name: 'Ахунбаева / Советская', district: 'Октябрьский', lat: 42.8427, lng: 74.6097, routeNumbers: ['10', '12', '38', '42', '100'] },
   { id: 'cat-medacademy', name: 'Медакадемия', district: 'Октябрьский', lat: 42.8439, lng: 74.6021, routeNumbers: ['7', '10', '18', '38', '100'] },
   { id: 'cat-6mkr', name: '6-й микрорайон', district: 'Октябрьский', lat: 42.8355, lng: 74.6169, routeNumbers: ['12', '21', '135', '152'] },
   { id: 'cat-tsum', name: 'ЦУМ / Чуй', district: 'Свердловский', lat: 42.8767, lng: 74.6101, routeNumbers: ['8', '12', '17', '21', '38', '42'] },
   { id: 'cat-mossovet', name: 'Моссовет', district: 'Первомайский', lat: 42.8731, lng: 74.6003, routeNumbers: ['10', '17', '18', '100', '152'] },
   { id: 'cat-polytech', name: 'Политех / Манаса', district: 'Ленинский', lat: 42.8451, lng: 74.5875, routeNumbers: ['7', '8', '10', '35', '42'] },
-  { id: 'cat-alatoo-uni', name: 'Университет Ала-Тоо (Тунгуч)', district: 'Октябрьский', lat: 42.8559, lng: 74.6808, routeNumbers: ['7', '11', '38', '100', '135'] },
   { id: 'cat-vefa', name: 'Вефа Центр / Советская', district: 'Октябрьский', lat: 42.8573, lng: 74.6096, routeNumbers: ['12', '38', '42', '100'] },
   { id: 'cat-osh-bazaar', name: 'Ошский рынок', district: 'Ленинский', lat: 42.8758, lng: 74.5712, routeNumbers: ['8', '18', '21', '35', '42'] },
   { id: 'cat-alamedin', name: 'Аламедин-1', district: 'Свердловский', lat: 42.8742, lng: 74.6881, routeNumbers: ['11', '17', '38', '135'] },
@@ -318,6 +322,7 @@ export class MeninShaarymAdapter implements ITransportProvider {
   private readonly fallback: ITransportProvider;
 
   private liveGpsCache: { devices: LiveVehicleTelemetry[]; fetchedAt: number } | null = null;
+  private liveGpsInFlight: Promise<{ devices: LiveVehicleTelemetry[]; fromCache: boolean }> | null = null;
   private catalogCache: { routes: TransportCatalogRoute[]; fetchedAt: number } | null = null;
 
   private lastSource: BusArrival['source'] = 'simulator';
@@ -341,39 +346,47 @@ export class MeninShaarymAdapter implements ITransportProvider {
     if (this.liveGpsCache && nowMs - this.liveGpsCache.fetchedAt < LIVE_GPS_CACHE_TTL_MS) {
       return { devices: this.liveGpsCache.devices, fromCache: true };
     }
+    if (this.liveGpsInFlight) return this.liveGpsInFlight;
 
     const url = this.options.twoGisPublicKey
       ? `${this.options.twoGisEtaViewportUrl}?key=${encodeURIComponent(this.options.twoGisPublicKey)}`
       : this.options.twoGisEtaViewportUrl;
 
-    const raw = await this.breaker.exec(async (signal) => {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Origin: 'https://2gis.kg',
-          Referer: 'https://2gis.kg/',
-        },
-        body: JSON.stringify({
-          viewport: {
-            topLeft: { x: 74.48, y: 42.93 },
-            bottomRight: { x: 74.72, y: 42.8 },
-            zoom: 14,
+    this.liveGpsInFlight = this.breaker
+      .exec(async (signal) => {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://2gis.kg',
+            Referer: 'https://2gis.kg/',
           },
-          type: 'online5',
-          immersive: false,
-        }),
-        signal,
+          body: JSON.stringify({
+            viewport: {
+              topLeft: { x: 74.48, y: 42.93 },
+              bottomRight: { x: 74.72, y: 42.8 },
+              zoom: 14,
+            },
+            type: 'online5',
+            immersive: false,
+          }),
+          signal,
+        });
+        if (!response.ok) {
+          throw new Error(`Transit GPS feed responded HTTP ${response.status}`);
+        }
+        return response.json();
+      })
+      .then((raw) => {
+        const devices = parseTwoGisLiveDevices(raw);
+        this.liveGpsCache = { devices, fetchedAt: Date.now() };
+        return { devices, fromCache: false };
+      })
+      .finally(() => {
+        this.liveGpsInFlight = null;
       });
-      if (!response.ok) {
-        throw new Error(`Transit GPS feed responded HTTP ${response.status}`);
-      }
-      return response.json();
-    });
 
-    const devices = parseTwoGisLiveDevices(raw);
-    this.liveGpsCache = { devices, fetchedAt: nowMs };
-    return { devices, fromCache: false };
+    return this.liveGpsInFlight;
   }
 
   async getCatalog(): Promise<TransportCatalogResponse> {

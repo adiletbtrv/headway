@@ -11,7 +11,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireTelegramAuth } from '../auth/telegram-auth.js';
 import type { CommuteOrchestrator } from '../services/commute-orchestrator.js';
-import { ensureUserWithDefaults } from '../services/user-service.js';
+import { ensureUserWithDefaults, mapRoutine, mapSchedule, mapStop } from '../services/user-service.js';
 
 const IdParamSchema = z.object({ id: z.string().min(1) });
 
@@ -25,6 +25,10 @@ export async function registerSettingsRoutes(
   deps: SettingsRouteDeps
 ): Promise<void> {
   app.addHook('preHandler', requireTelegramAuth);
+  app.addHook('onSend', async (_request, reply, payload) => {
+    reply.header('Cache-Control', 'no-store');
+    return payload;
+  });
 
   app.get('/api/v1/settings', async (request) => {
     const tgUser = request.tgUser!;
@@ -46,7 +50,7 @@ export async function registerSettingsRoutes(
     const tgUser = request.tgUser!;
     const hydrated = await ensureUserWithDefaults(deps.db, tgUser.telegramUserId, tgUser.firstName);
 
-    await deps.db.userProfile.update({
+    const updatedProfile = await deps.db.userProfile.update({
       where: { id: hydrated.profile.id },
       data: {
         ...(body.data.basePrepMin !== undefined ? { basePrepMin: body.data.basePrepMin } : {}),
@@ -67,7 +71,9 @@ export async function registerSettingsRoutes(
       },
     });
 
-    return deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName);
+    return deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName, {
+      hydrated: { ...hydrated, profile: updatedProfile },
+    });
   });
 
   app.put('/api/v1/settings/schedule', async (request, reply) => {
@@ -78,7 +84,7 @@ export async function registerSettingsRoutes(
     const tgUser = request.tgUser!;
     const hydrated = await ensureUserWithDefaults(deps.db, tgUser.telegramUserId, tgUser.firstName);
 
-    await deps.db.scheduleDay.upsert({
+    const upserted = await deps.db.scheduleDay.upsert({
       where: {
         userId_dayOfWeek: {
           userId: hydrated.profile.id,
@@ -103,7 +109,15 @@ export async function registerSettingsRoutes(
       },
     });
 
-    return deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName);
+    const mapped = mapSchedule(upserted);
+    const nextSchedule = [
+      ...hydrated.schedule.filter((d) => d.dayOfWeek !== mapped.dayOfWeek),
+      mapped,
+    ].sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+
+    return deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName, {
+      hydrated: { ...hydrated, schedule: nextSchedule },
+    });
   });
 
   app.post('/api/v1/settings/routines', async (request, reply) => {
@@ -115,7 +129,7 @@ export async function registerSettingsRoutes(
     const hydrated = await ensureUserWithDefaults(deps.db, tgUser.telegramUserId, tgUser.firstName);
     const maxSort = hydrated.routines.reduce((m, r) => Math.max(m, r.sortOrder), 0);
 
-    await deps.db.routineModule.create({
+    const created = await deps.db.routineModule.create({
       data: {
         userId: hydrated.profile.id,
         key: `custom_${Date.now()}`,
@@ -126,7 +140,9 @@ export async function registerSettingsRoutes(
       },
     });
 
-    const snapshot = await deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName);
+    const snapshot = await deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName, {
+      hydrated: { ...hydrated, routines: [...hydrated.routines, mapRoutine(created)] },
+    });
     return reply.code(201).send(snapshot);
   });
 
@@ -146,7 +162,7 @@ export async function registerSettingsRoutes(
       return reply.code(404).send({ error: 'Routine module not found' });
     }
 
-    await deps.db.routineModule.update({
+    const updated = await deps.db.routineModule.update({
       where: { id: existing.id },
       data: {
         ...(body.data.title !== undefined ? { title: body.data.title } : {}),
@@ -155,7 +171,13 @@ export async function registerSettingsRoutes(
       },
     });
 
-    return deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName);
+    const mapped = mapRoutine(updated);
+    return deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName, {
+      hydrated: {
+        ...hydrated,
+        routines: hydrated.routines.map((r) => (r.id === mapped.id ? mapped : r)),
+      },
+    });
   });
 
   app.delete('/api/v1/settings/routines/:id', async (request, reply) => {
@@ -170,7 +192,12 @@ export async function registerSettingsRoutes(
       where: { id: params.data.id, userId: hydrated.profile.id },
     });
 
-    return deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName);
+    return deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName, {
+      hydrated: {
+        ...hydrated,
+        routines: hydrated.routines.filter((r) => r.id !== params.data.id),
+      },
+    });
   });
 
   app.post('/api/v1/settings/stops', async (request, reply) => {
@@ -181,7 +208,7 @@ export async function registerSettingsRoutes(
     const tgUser = request.tgUser!;
     const hydrated = await ensureUserWithDefaults(deps.db, tgUser.telegramUserId, tgUser.firstName);
 
-    await deps.db.stopConfig.create({
+    const createdStop = await deps.db.stopConfig.create({
       data: {
         userId: hydrated.profile.id,
         name: body.data.name,
@@ -194,7 +221,12 @@ export async function registerSettingsRoutes(
       },
     });
 
-    const snapshot = await deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName);
+    const nextStops = [...hydrated.stops, mapStop(createdStop)].sort(
+      (a, b) => a.walkFromHomeMin - b.walkFromHomeMin
+    );
+    const snapshot = await deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName, {
+      hydrated: { ...hydrated, stops: nextStops },
+    });
     return reply.code(201).send(snapshot);
   });
 
@@ -214,7 +246,7 @@ export async function registerSettingsRoutes(
       return reply.code(404).send({ error: 'Stop not found' });
     }
 
-    await deps.db.stopConfig.update({
+    const updatedStop = await deps.db.stopConfig.update({
       where: { id: existing.id },
       data: {
         ...(body.data.name !== undefined ? { name: body.data.name } : {}),
@@ -231,7 +263,15 @@ export async function registerSettingsRoutes(
       },
     });
 
-    return deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName);
+    const mapped = mapStop(updatedStop);
+    return deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName, {
+      hydrated: {
+        ...hydrated,
+        stops: hydrated.stops
+          .map((s) => (s.id === mapped.id ? mapped : s))
+          .sort((a, b) => a.walkFromHomeMin - b.walkFromHomeMin),
+      },
+    });
   });
 
   app.delete('/api/v1/settings/stops/:id', async (request, reply) => {
@@ -246,6 +286,11 @@ export async function registerSettingsRoutes(
       where: { id: params.data.id, userId: hydrated.profile.id },
     });
 
-    return deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName);
+    return deps.orchestrator.getSnapshot(tgUser.telegramUserId, tgUser.firstName, {
+      hydrated: {
+        ...hydrated,
+        stops: hydrated.stops.filter((s) => s.id !== params.data.id),
+      },
+    });
   });
 }

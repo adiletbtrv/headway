@@ -21,12 +21,14 @@ import {
   ensureUserWithDefaults,
   mapUserSettings,
   parseSkippedVehicleKeys,
+  type HydratedUser,
 } from './user-service.js';
 
 export interface SnapshotQueryOptions {
   direction?: Direction;
   targetArrivalTime?: string;
   now?: Date;
+  hydrated?: HydratedUser;
 }
 
 function computeCalibrationStats(
@@ -84,7 +86,8 @@ export class CommuteOrchestrator {
     options: SnapshotQueryOptions = {}
   ): Promise<CommuteSnapshotResponse> {
     const now = options.now ?? new Date();
-    const hydrated = await ensureUserWithDefaults(this.db, telegramUserId, firstName);
+    const hydrated =
+      options.hydrated ?? (await ensureUserWithDefaults(this.db, telegramUserId, firstName));
     const user = mapUserSettings(hydrated.profile);
 
     const todayDow = getBishkekDayOfWeek(now);
@@ -102,10 +105,16 @@ export class CommuteOrchestrator {
       destCoords: { lat: user.collegeLat, lng: user.collegeLng },
     };
 
-    const [weather, traffic, hourlyCurve] = await Promise.all([
+    // Fetch weather, traffic, historical curve, and live transport arrivals in parallel
+    // so snapshot latency is bounded by the slowest single upstream call.
+    const [weather, traffic, hourlyCurve, allArrivals] = await Promise.all([
       this.providers.weather.getWeather(providerCtx),
       this.providers.traffic.getTraffic(providerCtx),
       this.providers.traffic.getHourlyCurve(todayDow),
+      this.providers.transport.getArrivals({
+        ...providerCtx,
+        stops: hydrated.stops,
+      }),
     ]);
 
     const collegeStops = hydrated.stops.filter((s) => s.direction === 'TO_COLLEGE');
@@ -189,12 +198,10 @@ export class CommuteOrchestrator {
     }
 
     const directionStops = hydrated.stops.filter((s) => s.direction === direction);
-    const activeStops = directionStops.length > 0 ? directionStops : hydrated.stops;
-
-    const arrivals = await this.providers.transport.getArrivals({
-      ...providerCtx,
-      stops: activeStops,
-    });
+    const activeStopIds = new Set(
+      (directionStops.length > 0 ? directionStops : hydrated.stops).map((s) => s.id)
+    );
+    const arrivals = allArrivals.filter((a) => activeStopIds.has(a.stopId));
 
     const skippedVehicleKeys = parseSkippedVehicleKeys(hydrated.profile.skippedVehicleKeys);
 
