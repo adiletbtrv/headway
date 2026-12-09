@@ -1,4 +1,7 @@
-# Headway
+<h1>
+  <img src="docs/assets/headway-logo.svg" alt="Headway" width="36" height="36" align="center" />
+  &nbsp;Headway
+</h1>
 
 Personal daily commute autopilot for Bishkek, Kyrgyzstan, built as a Telegram Mini App, grammY Telegram Bot, and TypeScript API backed by Supabase PostgreSQL and deployed full-stack on Vercel.
 
