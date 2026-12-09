@@ -1,0 +1,439 @@
+import {
+  CrowdingLevelSchema,
+  addMinutes,
+  getBishkekDayOfWeek,
+  getTimeBucket30,
+  type CommuteSnapshotResponse,
+} from '@headway/engine';
+import type { PrismaClient } from '@prisma/client';
+import { Bot, InlineKeyboard } from 'grammy';
+import type { Env } from '../config/env.js';
+import type { CommuteOrchestrator } from '../services/commute-orchestrator.js';
+import { ensureUserWithDefaults } from '../services/user-service.js';
+
+const EDIT_THROTTLE_MS = 30_000;
+
+function formatCrowdingLabel(level: 'FREE' | 'MODERATE' | 'PACKED'): string {
+  switch (level) {
+    case 'FREE':
+      return 'свободно';
+    case 'MODERATE':
+      return 'умеренно';
+    case 'PACKED':
+      return 'битком';
+  }
+}
+
+export class HeadwayBot {
+  private bot: Bot | null = null;
+  private running = false;
+  private readonly lastLiveTextByChat = new Map<string, { text: string; updatedAt: number }>();
+
+  constructor(
+    private readonly env: Env,
+    private readonly db: PrismaClient,
+    private readonly orchestrator: CommuteOrchestrator
+  ) {}
+
+  private buildLaunchKeyboard(includeQuickActions = true): InlineKeyboard {
+    const kb = new InlineKeyboard();
+    if (this.env.TELEGRAM_WEBAPP_URL.startsWith('https://')) {
+      kb.webApp('Открыть Headway', this.env.TELEGRAM_WEBAPP_URL).row();
+    }
+    if (includeQuickActions) {
+      kb.text('Вечерний чек-ин', 'nav:checkin')
+        .text('Когда выходить?', 'nav:morning')
+        .row()
+        .text('Выход домой', 'nav:home');
+    }
+    return kb;
+  }
+
+  private renderCheckinView(snapshot: CommuteSnapshotResponse): {
+    text: string;
+    keyboard: InlineKeyboard;
+  } {
+    const plan = snapshot.wakeUpPlan;
+    const lines = [
+      '● Вечерний чек-ин Headway',
+      '',
+      plan
+        ? `Будильник: ${plan.alarmTime} (выход в ${plan.plannedLeaveTime}, пара в ${plan.targetClassTime})`
+        : 'Завтра выходной — будильник не требуется.',
+      `Погода: ${snapshot.weather.tempC}°C, ${snapshot.weather.descriptionRu.toLowerCase()}`,
+      `Пробки: ${snapshot.traffic.index}/10 (в пути ~${snapshot.traffic.forecastRideMin} мин)`,
+      '',
+      'Отметь модули утренних сборов:',
+    ];
+
+    const kb = new InlineKeyboard();
+    snapshot.routineModules.forEach((mod, idx) => {
+      const mark = mod.isEnabled ? '●' : '○';
+      const suffix = mod.durationMin > 0 ? ` +${mod.durationMin}м` : '';
+      kb.text(`${mark} ${mod.title}${suffix}`, `rt:${mod.id}`);
+      if (idx % 2 === 1) kb.row();
+    });
+    if (snapshot.routineModules.length % 2 === 1) kb.row();
+
+    kb.text(
+      snapshot.alarmLocked ? 'Снять фиксацию' : 'Зафиксировать будильник',
+      'alarm:lock'
+    ).row();
+    if (this.env.TELEGRAM_WEBAPP_URL.startsWith('https://')) {
+      kb.webApp('Открыть пульт', this.env.TELEGRAM_WEBAPP_URL);
+    }
+
+    return { text: lines.join('\n'), keyboard: kb };
+  }
+
+  private renderMorningView(snapshot: CommuteSnapshotResponse): {
+    text: string;
+    keyboard: InlineKeyboard;
+  } {
+    const best = snapshot.bestOption;
+    const lines = ['● Утренний трекер Headway', ''];
+
+    if (best) {
+      const leaveLine =
+        best.liveLeaveInMin <= 0
+          ? 'Выходи сейчас'
+          : `Выход через ${Math.ceil(best.liveLeaveInMin)} мин`;
+      lines.push(`${leaveLine}`);
+      lines.push(`Остановка: ${best.stopName} (${best.adjustedWalkMin} мин пешком)`);
+      lines.push(
+        `Автобус: №${best.routeNumber} через ${Math.round(best.etaMinutes)} мин · ${formatCrowdingLabel(best.crowdingLevel)}`
+      );
+      lines.push(`Прибытие: ~${best.predictedArrivalTime}${best.isLate ? ` (опоздание ${best.lateByMin}м)` : ''}`);
+      lines.push('');
+      lines.push(best.reasonText);
+    } else {
+      lines.push('Нет ближайших рейсов по выбранным остановкам.');
+    }
+
+    if (snapshot.delayOffsetMin > 0) {
+      lines.push(`Сдвиг: +${snapshot.delayOffsetMin} мин`);
+    }
+
+    const kb = new InlineKeyboard()
+      .text('+5 мин', 'delay:5')
+      .text('+10 мин', 'delay:10')
+      .text('+15 мин', 'delay:15')
+      .row()
+      .text('Я вышел', 'trip:start')
+      .text('Обновить', 'live:refresh');
+
+    return { text: lines.join('\n'), keyboard: kb };
+  }
+
+  private renderHomeView(snapshot: CommuteSnapshotResponse): {
+    text: string;
+    keyboard: InlineKeyboard;
+  } {
+    const opt = snapshot.departureOptimizer;
+    const lines = [
+      '● Оптимизатор выезда домой',
+      '',
+      `Лучшее время выхода: ${opt.recommendedDepartureTime} (дома ~${opt.recommendedArrivalTime})`,
+      opt.minutesSaved > 0 ? `Экономия в дороге: ${opt.minutesSaved} мин` : 'Пробки сейчас умеренные',
+      '',
+      opt.verdictText,
+    ];
+
+    const kb = new InlineKeyboard();
+    if (opt.recommendedOffsetMin > 0) {
+      kb.text(`Напомнить в ${opt.recommendedDepartureTime}`, `rem:exit:${opt.recommendedOffsetMin}`).row();
+    }
+    if (snapshot.bestOption) {
+      const { routeNumber, stopId } = snapshot.bestOption;
+      kb.text('Свободно', `fb:FREE:${routeNumber}:${stopId}`)
+        .text('Норм', `fb:MODERATE:${routeNumber}:${stopId}`)
+        .text('Битком', `fb:PACKED:${routeNumber}:${stopId}`);
+    }
+
+    return { text: lines.join('\n'), keyboard: kb };
+  }
+
+  private registerHandlers(bot: Bot): void {
+    bot.catch((err) => {
+      console.error('grammY handler error:', err.error);
+    });
+
+    bot.command('start', async (ctx) => {
+      if (!ctx.from) return;
+      await ensureUserWithDefaults(
+        this.db,
+        String(ctx.from.id),
+        ctx.from.first_name,
+        ctx.chat ? String(ctx.chat.id) : undefined
+      );
+      await ctx.reply(
+        '● Headway — автопилот ежедневных поездок по Бишкеку.\n\nВыбери действие или открой пульт:',
+        { reply_markup: this.buildLaunchKeyboard(true) }
+      );
+    });
+
+    bot.command('checkin', async (ctx) => {
+      if (!ctx.from) return;
+      await ensureUserWithDefaults(
+        this.db,
+        String(ctx.from.id),
+        ctx.from.first_name,
+        ctx.chat ? String(ctx.chat.id) : undefined
+      );
+      const snapshot = await this.orchestrator.getSnapshot(String(ctx.from.id), ctx.from.first_name);
+      const view = this.renderCheckinView(snapshot);
+      await ctx.reply(view.text, { reply_markup: view.keyboard });
+    });
+
+    bot.command('morning', async (ctx) => {
+      if (!ctx.from) return;
+      await ensureUserWithDefaults(
+        this.db,
+        String(ctx.from.id),
+        ctx.from.first_name,
+        ctx.chat ? String(ctx.chat.id) : undefined
+      );
+      const snapshot = await this.orchestrator.getSnapshot(String(ctx.from.id), ctx.from.first_name);
+      const view = this.renderMorningView(snapshot);
+      await ctx.reply(view.text, { reply_markup: view.keyboard });
+    });
+
+    bot.command('home', async (ctx) => {
+      if (!ctx.from) return;
+      await ensureUserWithDefaults(
+        this.db,
+        String(ctx.from.id),
+        ctx.from.first_name,
+        ctx.chat ? String(ctx.chat.id) : undefined
+      );
+      const snapshot = await this.orchestrator.getSnapshot(String(ctx.from.id), ctx.from.first_name, {
+        direction: 'TO_HOME',
+      });
+      const view = this.renderHomeView(snapshot);
+      await ctx.reply(view.text, { reply_markup: view.keyboard });
+    });
+
+    bot.on('callback_query:data', async (ctx) => {
+      if (!ctx.from) return;
+      const data = ctx.callbackQuery.data;
+      const tgId = String(ctx.from.id);
+      const firstName = ctx.from.first_name;
+      const chatId = ctx.chat ? String(ctx.chat.id) : undefined;
+      const hydrated = await ensureUserWithDefaults(this.db, tgId, firstName, chatId);
+
+      if (data === 'nav:checkin') {
+        const snapshot = await this.orchestrator.getSnapshot(tgId, firstName);
+        const view = this.renderCheckinView(snapshot);
+        await ctx.answerCallbackQuery();
+        await ctx.reply(view.text, { reply_markup: view.keyboard });
+        return;
+      }
+
+      if (data === 'nav:morning' || data === 'live:refresh') {
+        const snapshot = await this.orchestrator.getSnapshot(tgId, firstName);
+        const view = this.renderMorningView(snapshot);
+        await ctx.answerCallbackQuery(data === 'live:refresh' ? 'Обновлено' : undefined);
+        if (data === 'live:refresh' && chatId) {
+          await this.safeEditMessage(ctx, chatId, view.text, view.keyboard, false);
+        } else {
+          await ctx.reply(view.text, { reply_markup: view.keyboard });
+        }
+        return;
+      }
+
+      if (data === 'nav:home') {
+        const snapshot = await this.orchestrator.getSnapshot(tgId, firstName, {
+          direction: 'TO_HOME',
+        });
+        const view = this.renderHomeView(snapshot);
+        await ctx.answerCallbackQuery();
+        await ctx.reply(view.text, { reply_markup: view.keyboard });
+        return;
+      }
+
+      if (data.startsWith('rt:')) {
+        const moduleId = data.slice(3);
+        const target = hydrated.routines.find((r) => r.id === moduleId);
+        if (target) {
+          await this.db.routineModule.update({
+            where: { id: target.id },
+            data: { isEnabled: !target.isEnabled },
+          });
+        }
+        const snapshot = await this.orchestrator.getSnapshot(tgId, firstName);
+        const view = this.renderCheckinView(snapshot);
+        await ctx.answerCallbackQuery('Пересчитано');
+        if (chatId) {
+          await this.safeEditMessage(ctx, chatId, view.text, view.keyboard, false);
+        }
+        return;
+      }
+
+      if (data === 'alarm:lock') {
+        const nextLocked = !hydrated.profile.alarmLocked;
+        await this.db.userProfile.update({
+          where: { id: hydrated.profile.id },
+          data: { alarmLocked: nextLocked },
+        });
+        const snapshot = await this.orchestrator.getSnapshot(tgId, firstName);
+        const view = this.renderCheckinView(snapshot);
+        await ctx.answerCallbackQuery(nextLocked ? 'Будильник зафиксирован' : 'Фиксация снята');
+        if (chatId) {
+          await this.safeEditMessage(ctx, chatId, view.text, view.keyboard, false);
+        }
+        if (nextLocked && snapshot.wakeUpPlan) {
+          const tagLine = snapshot.user.autoAlarmTagEnabled
+            ? `\nALARM:${snapshot.wakeUpPlan.alarmTime}`
+            : '';
+          await ctx.reply(
+            `● Будильник зафиксирован на ${snapshot.wakeUpPlan.alarmTime} (выход ${snapshot.wakeUpPlan.plannedLeaveTime}).${tagLine}`
+          );
+        }
+        return;
+      }
+
+      if (data.startsWith('delay:')) {
+        const delta = Number(data.slice(6));
+        if (Number.isFinite(delta) && delta >= 0 && delta <= 60) {
+          await this.db.userProfile.update({
+            where: { id: hydrated.profile.id },
+            data: { delayOffsetMin: delta },
+          });
+        }
+        const snapshot = await this.orchestrator.getSnapshot(tgId, firstName);
+        const view = this.renderMorningView(snapshot);
+        await ctx.answerCallbackQuery(`Сдвиг +${delta} мин`);
+        if (chatId) {
+          await this.safeEditMessage(ctx, chatId, view.text, view.keyboard, false);
+        }
+        return;
+      }
+
+      if (data === 'trip:start') {
+        await this.db.userProfile.update({
+          where: { id: hydrated.profile.id },
+          data: { tripStartedAt: new Date() },
+        });
+        await ctx.answerCallbackQuery('Режим поездки включён');
+        await ctx.reply('● Режим «В пути» активирован. Когда приедешь, оцени загруженность автобуса в приложении.');
+        return;
+      }
+
+      if (data.startsWith('rem:exit:')) {
+        const offsetMin = Number(data.slice(9));
+        if (Number.isFinite(offsetMin) && offsetMin > 0 && offsetMin <= 180) {
+          const remindAt = addMinutes(new Date(), Math.max(1, offsetMin - 10));
+          await this.db.scheduledReminder.create({
+            data: {
+              userId: hydrated.profile.id,
+              kind: 'EXIT_SLOT',
+              scheduledFor: remindAt,
+              message: `● Пора собираться домой: выбранное окно выезда наступает через 10 мин.`,
+            },
+          });
+          await ctx.answerCallbackQuery('Напоминание создано');
+        } else {
+          await ctx.answerCallbackQuery('Некорректный слот');
+        }
+        return;
+      }
+
+      if (data.startsWith('fb:')) {
+        const [, rawLevel, routeNumber, stopId] = data.split(':');
+        const level = CrowdingLevelSchema.safeParse(rawLevel);
+        if (level.success && routeNumber && stopId) {
+          const now = new Date();
+          await this.db.commuteFeedback.create({
+            data: {
+              userId: hydrated.profile.id,
+              routeNumber,
+              stopId,
+              dayOfWeek: getBishkekDayOfWeek(now),
+              timeBucket30: getTimeBucket30(now),
+              crowdingLevel: level.data,
+              recordedAt: now,
+            },
+          });
+          await ctx.answerCallbackQuery('Оценка сохранена');
+        } else {
+          await ctx.answerCallbackQuery();
+        }
+      }
+    });
+  }
+
+  private async safeEditMessage(
+    ctx: { editMessageText: (text: string, opts?: { reply_markup?: InlineKeyboard }) => Promise<unknown> },
+    chatId: string,
+    text: string,
+    keyboard: InlineKeyboard,
+    enforceThrottle: boolean
+  ): Promise<void> {
+    const prev = this.lastLiveTextByChat.get(chatId);
+    const now = Date.now();
+    if (prev && prev.text === text) return;
+    if (enforceThrottle && prev && now - prev.updatedAt < EDIT_THROTTLE_MS) return;
+
+    try {
+      await ctx.editMessageText(text, { reply_markup: keyboard });
+      this.lastLiveTextByChat.set(chatId, { text, updatedAt: now });
+    } catch {
+      // Ignore Telegram "message is not modified" or stale callback message errors.
+    }
+  }
+
+  async start(): Promise<void> {
+    if (!this.env.TELEGRAM_BOT_TOKEN.trim()) {
+      console.log('TELEGRAM_BOT_TOKEN is empty; skipping grammY polling (HTTP API active).');
+      return;
+    }
+
+    this.bot = new Bot(this.env.TELEGRAM_BOT_TOKEN);
+    this.registerHandlers(this.bot);
+    this.running = true;
+
+    void this.bot.start({
+      onStart: (info) => {
+        console.log(`grammY bot started as @${info.username}`);
+      },
+    });
+  }
+
+  async stop(): Promise<void> {
+    if (this.bot && this.running) {
+      this.running = false;
+      await this.bot.stop();
+    }
+  }
+
+  async sendMessage(chatId: string, text: string, keyboard?: InlineKeyboard): Promise<void> {
+    if (!this.bot) return;
+    try {
+      await this.bot.api.sendMessage(chatId, text, keyboard ? { reply_markup: keyboard } : undefined);
+    } catch (err) {
+      console.error(`Failed to send Telegram message to ${chatId}:`, err);
+    }
+  }
+
+  async sendAlarmConfirmation(
+    telegramUserId: string,
+    alarmTime: string,
+    includeTag: boolean
+  ): Promise<void> {
+    if (!this.bot) return;
+    const profile = await this.db.userProfile.findUnique({ where: { telegramUserId } });
+    const chatId = profile?.chatId ?? telegramUserId;
+    const tagLine = includeTag ? `\nALARM:${alarmTime}` : '';
+    await this.sendMessage(
+      chatId,
+      `● Будильник Headway зафиксирован на ${alarmTime}.${tagLine}`
+    );
+  }
+
+  async sendEveningCheckinToUser(telegramUserId: string, firstName: string, chatId: string): Promise<void> {
+    if (!this.bot) return;
+    const snapshot = await this.orchestrator.getSnapshot(telegramUserId, firstName);
+    const view = this.renderCheckinView(snapshot);
+    await this.sendMessage(chatId, view.text, view.keyboard);
+  }
+}
