@@ -98,6 +98,8 @@ export class CommuteOrchestrator {
       now,
       mode: user.providerMode,
       scenario: user.simulatorScenario,
+      originCoords: { lat: user.homeLat, lng: user.homeLng },
+      destCoords: { lat: user.collegeLat, lng: user.collegeLng },
     };
 
     const [weather, traffic, hourlyCurve] = await Promise.all([

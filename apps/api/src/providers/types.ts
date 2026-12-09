@@ -5,6 +5,7 @@ import type {
   SimulatorScenario,
   StopConfig,
   TrafficSnapshot,
+  TransportCatalogResponse,
   WeatherSnapshot,
 } from '@headway/engine';
 import type { CircuitState } from './circuit-breaker.js';
@@ -13,6 +14,8 @@ export interface ProviderContext {
   now: Date;
   mode: ProviderMode;
   scenario: SimulatorScenario;
+  originCoords?: { lat: number; lng: number };
+  destCoords?: { lat: number; lng: number };
 }
 
 export interface ProviderStatusInfo {
@@ -20,6 +23,10 @@ export interface ProviderStatusInfo {
   configured: boolean;
   circuitState: CircuitState;
   lastUpdatedAt: string;
+  latencyMs?: number;
+  liveVehicleCount?: number;
+  depotMode?: boolean;
+  detail?: string;
 }
 
 export interface IWeatherProvider {
@@ -33,6 +40,7 @@ export interface TransportContext extends ProviderContext {
 
 export interface ITransportProvider {
   getArrivals(ctx: TransportContext): Promise<BusArrival[]>;
+  getCatalog?: () => Promise<TransportCatalogResponse>;
   status(): ProviderStatusInfo;
 }
 

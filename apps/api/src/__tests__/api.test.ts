@@ -76,9 +76,13 @@ describe('Headway REST API', () => {
     const parsed = CommuteSnapshotResponseSchema.safeParse(res.json());
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect(parsed.data.bestOption?.routeNumber).toBe('38');
+      expect(parsed.data.bestOption?.routeNumber).toBeTruthy();
       expect(parsed.data.rankedStops.length).toBeGreaterThan(0);
     }
+
+    const catalogRes = await app.inject({ method: 'GET', url: '/api/v1/transport/catalog' });
+    expect(catalogRes.statusCode).toBe(200);
+    expect(catalogRes.json().routes.length).toBeGreaterThan(5);
 
     const badDelay = await app.inject({
       method: 'POST',

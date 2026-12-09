@@ -13,6 +13,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireTelegramAuth } from '../auth/telegram-auth.js';
+import type { ProviderRegistry } from '../providers/index.js';
 import type { CommuteOrchestrator } from '../services/commute-orchestrator.js';
 import { ensureUserWithDefaults, parseSkippedVehicleKeys } from '../services/user-service.js';
 
@@ -24,6 +25,7 @@ const SnapshotQuerySchema = z.object({
 export interface CommuteRouteDeps {
   db: PrismaClient;
   orchestrator: CommuteOrchestrator;
+  providers: ProviderRegistry;
   onAlarmLocked?: (telegramUserId: string, alarmTime: string, includeTag: boolean) => Promise<void>;
 }
 
@@ -32,6 +34,13 @@ export async function registerCommuteRoutes(
   deps: CommuteRouteDeps
 ): Promise<void> {
   app.addHook('preHandler', requireTelegramAuth);
+
+  app.get('/api/v1/transport/catalog', async (_request, reply) => {
+    if (!deps.providers.transport.getCatalog) {
+      return reply.code(404).send({ error: 'Catalog not supported by active transport adapter' });
+    }
+    return deps.providers.transport.getCatalog();
+  });
 
   app.get('/api/v1/commute/snapshot', async (request, reply) => {
     const queryParsed = SnapshotQuerySchema.safeParse(request.query);

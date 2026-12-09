@@ -69,6 +69,8 @@ export class OpenMeteoWeatherAdapter implements IWeatherProvider {
   private cached: { value: WeatherSnapshot; fetchedAt: number } | null = null;
   private lastSource: WeatherSnapshot['source'] = 'simulator';
   private lastUpdatedAt = new Date(0).toISOString();
+  private lastLatencyMs = 0;
+  private lastDetail = 'Open-Meteo';
 
   constructor(
     private readonly lat: number,
@@ -77,23 +79,24 @@ export class OpenMeteoWeatherAdapter implements IWeatherProvider {
 
   async getWeather(ctx: ProviderContext): Promise<WeatherSnapshot> {
     if (ctx.mode === 'SIMULATOR' || ctx.scenario === 'SNOW_TRAFFIC_JAM') {
-      return this.track(simulatedWeather(ctx));
+      return this.track(simulatedWeather(ctx), 0);
     }
 
     const now = Date.now();
     if (this.cached && now - this.cached.fetchedAt < CACHE_TTL_MS) {
-      return this.track({ ...this.cached.value, source: 'cache' });
+      return this.track({ ...this.cached.value, source: 'cache' }, 0);
     }
 
+    const started = Date.now();
     try {
       const fresh = await this.fetchLive(ctx.now);
       this.cached = { value: fresh, fetchedAt: now };
-      return this.track(fresh);
+      return this.track(fresh, Date.now() - started);
     } catch {
       if (this.cached) {
-        return this.track({ ...this.cached.value, source: 'cache' });
+        return this.track({ ...this.cached.value, source: 'cache' }, Date.now() - started);
       }
-      return this.track(simulatedWeather(ctx));
+      return this.track(simulatedWeather(ctx), Date.now() - started);
     }
   }
 
@@ -103,6 +106,8 @@ export class OpenMeteoWeatherAdapter implements IWeatherProvider {
       configured: true,
       circuitState: this.breaker.getState(),
       lastUpdatedAt: this.lastUpdatedAt,
+      latencyMs: this.lastLatencyMs,
+      detail: this.lastDetail,
     };
   }
 
@@ -129,9 +134,11 @@ export class OpenMeteoWeatherAdapter implements IWeatherProvider {
     };
   }
 
-  private track(snapshot: WeatherSnapshot): WeatherSnapshot {
+  private track(snapshot: WeatherSnapshot, latencyMs: number): WeatherSnapshot {
     this.lastSource = snapshot.source;
     this.lastUpdatedAt = snapshot.updatedAt;
+    this.lastLatencyMs = latencyMs;
+    this.lastDetail = `${snapshot.tempC > 0 ? '+' : ''}${snapshot.tempC}°C · ${snapshot.descriptionRu}`;
     return snapshot;
   }
 }

@@ -42,15 +42,33 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
 
-  app.get('/health', async () => ({
-    status: 'ok',
-    time: new Date().toISOString(),
-  }));
+  const healthHandler = async () => {
+    let dbStatus: 'ok' | 'error' = 'ok';
+    try {
+      await db.$queryRaw`SELECT 1`;
+    } catch {
+      dbStatus = 'error';
+    }
+    return {
+      status: dbStatus === 'ok' ? 'ok' : 'degraded',
+      db: dbStatus,
+      time: new Date().toISOString(),
+      providers: {
+        weather: providers.weather.status(),
+        transport: providers.transport.status(),
+        traffic: providers.traffic.status(),
+      },
+    };
+  };
+
+  app.get('/health', healthHandler);
+  app.get('/api/v1/health', healthHandler);
 
   await app.register(async (scoped) => {
     await registerCommuteRoutes(scoped, {
       db,
       orchestrator,
+      providers,
       onAlarmLocked: options.onAlarmLocked,
     });
     await registerSettingsRoutes(scoped, { db, orchestrator });

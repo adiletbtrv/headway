@@ -227,7 +227,40 @@ export const ProviderStatusSchema = z.object({
   configured: z.boolean(),
   circuitState: z.enum(['CLOSED', 'OPEN', 'HALF_OPEN']),
   lastUpdatedAt: z.string(),
+  latencyMs: z.number().int().min(0).optional(),
+  liveVehicleCount: z.number().int().min(0).optional(),
+  depotMode: z.boolean().optional(),
+  detail: z.string().optional(),
 });
+
+export const TransportCatalogRouteSchema = z.object({
+  id: z.string(),
+  routeNumber: z.string(),
+  transportType: z.enum(['BUS', 'ELECTROBUS', 'MINIBUS']),
+  isSuburban: z.boolean(),
+  liveCount: z.number().int().min(0),
+});
+export type TransportCatalogRoute = z.infer<typeof TransportCatalogRouteSchema>;
+
+export const TransportCatalogStopSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  district: z.string(),
+  lat: z.number(),
+  lng: z.number(),
+  routeNumbers: z.array(z.string()),
+});
+export type TransportCatalogStop = z.infer<typeof TransportCatalogStopSchema>;
+
+export const TransportCatalogResponseSchema = z.object({
+  source: DataSourceSchema,
+  updatedAt: z.string(),
+  totalRoutes: z.number().int().min(0),
+  liveVehiclesOnline: z.number().int().min(0),
+  routes: z.array(TransportCatalogRouteSchema),
+  stops: z.array(TransportCatalogStopSchema),
+});
+export type TransportCatalogResponse = z.infer<typeof TransportCatalogResponseSchema>;
 
 export const ProviderHealthSchema = z.object({
   mode: ProviderModeSchema,
