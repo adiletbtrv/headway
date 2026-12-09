@@ -5,87 +5,66 @@ Headway isolates all external telemetry behind provider interfaces in `apps/api/
 - **Request timeout**: `3000 ms` (`AbortController`)
 - **Failure threshold**: opens after `2` consecutive failures
 - **Cooldown**: exponential backoff (`5s -> 10s -> 20s ...` capped at `120s`), probing in `HALF_OPEN` after cooldown expires
-- **Fallback**: when `PROVIDER_MODE=AUTO` and a feed is unconfigured or its circuit is open, the adapter falls back to the local simulator/historical model and reports the exact `source` (`live` | `cache` | `simulator`) in `GET /api/v1/commute/snapshot`.
+- **Provenance**: every response reports `source` (`live` | `cache` | `simulator`), `latencyMs`, `circuitState`, and human-readable telemetry metadata (`liveVehicleCount`, `depotMode`, `detail`).
 
 ---
 
-## 1. Weather — Open-Meteo (Live Out of the Box)
+## 1. Weather — Open-Meteo (Live)
 
-- **File**: `apps/api/src/providers/weather/open-meteo.ts`
+- **Adapter**: `apps/api/src/providers/weather/open-meteo.ts`
+- **Endpoint**: `GET https://api.open-meteo.com/v1/forecast?latitude=42.8746&longitude=74.5698&current=temperature_2m,precipitation,weather_code,wind_speed_10m&timezone=Asia%2FBishkek`
 - **Auth**: None required
-- **Coordinates**: `BISHKEK_LAT=42.8746`, `BISHKEK_LON=74.5698`
-- **Cache**: 15-minute in-memory TTL (`source: "cache"` on cache hits, `source: "live"` on fresh fetches)
-
-Open-Meteo WMO codes map directly to `CLEAR`, `CLOUDY`, `RAIN`, `SNOW`, and `ICE` for walk-speed multipliers and weather buffers.
+- **Cache TTL**: `15 minutes` in-memory
+- **Mapping**: WMO weather codes map directly to `CLEAR`, `CLOUDY`, `RAIN`, `SNOW`, and `ICE` for walk-speed multipliers and weather buffers (`+8m` precipitation, `+5m` frost/ice).
 
 ---
 
-## 2. Public Transit — Menin Shaarym (`ITransportProvider`)
+## 2. Public Transit — Bishkek Live GPS & e-meria.kg Catalog (`ITransportProvider`)
 
-- **File**: `apps/api/src/providers/transport/menin-shaarym.ts`
+- **Adapter**: `apps/api/src/providers/transport/menin-shaarym.ts`
 - **Fallback**: `BishkekSimulatorAdapter` (`apps/api/src/providers/transport/bishkek-simulator.ts`)
 
-### Environment Variables
+### Discovered Live Endpoints
 
-```env
-MENIN_SHAARYM_API_URL="https://transit.example.kg/v1/stops/{stopId}/arrivals?lat={lat}&lng={lng}&dir={direction}"
-MENIN_SHAARYM_API_KEY="Bearer your-token"
-MENIN_SHAARYM_AUTH_HEADER="Authorization"
-```
+1. **Bishkek Routes Catalog (`e-meria.kg`)**:
+   - `GET https://e-meria.kg/getRoutesNumbersList`
+   - Public JSON returning all active municipal buses, electrobuses, minibuses, and suburban routes (`id`, `route_number`, `type`, `type_transport`, `status`).
+   - Companion geometry endpoint: `GET https://e-meria.kg/getLinesByRouteID?id={id}&type_transport={type_transport}&route_type={type}`.
+   - Cached server-side for `30 minutes` and exposed via `GET /api/v1/transport/catalog` for the in-app stop/route picker.
+   - Note: `POST https://e-meria.kg/transport-map/markers` requires an interactive Cloudflare Turnstile verification token (`403` server-side), so Headway does not call it and sources live vehicle GPS from the 2GIS public transport ETA feed instead.
 
-Supported URL template placeholders: `{stopId}`, `{lat}`, `{lng}`, `{direction}`.
+2. **Live Bishkek Vehicle GPS Telemetry (`2GIS ETA API`)**:
+   - `POST https://eta.api.2gis.ru/v3/points/viewport?key={TWOGIS_PUBLIC_KEY}`
+   - Request body:
+     ```json
+     {
+       "viewport": {
+         "topLeft": { "x": 74.48, "y": 42.93 },
+         "bottomRight": { "x": 74.72, "y": 42.80 },
+         "zoom": 14
+       },
+       "type": "online5",
+       "immersive": false
+     }
+     ```
+   - Returns active Bishkek vehicles (`device_id`, `route_name`, `direction_id`, `azimuth`, `geometries[].points`, `speeds[].speed`, `load_timestamp`).
+   - Cached server-side for `18 seconds`.
+   - The adapter projects approaching vehicles onto each user `StopConfig` using Haversine distance (`1.28x` urban road factor), filters out opposite-direction vehicles via bearing alignment (`±105°`), computes realistic commercial bus ETA, and derives real **Headway Gap** between consecutive vehicles on the same route.
+   - Between `00:00` and `05:30` Bishkek time (when municipal buses are parked in depots), the adapter flags `depotMode: true` cleanly.
 
-### Accepted JSON Response Shapes
-
-The adapter validates upstream responses with Zod and accepts a top-level array, `{ "arrivals": [...] }`, or `{ "data": [...] }`:
-
-```json
-{
-  "arrivals": [
-    {
-      "id": "bus-42-108",
-      "route": "42",
-      "etaMinutes": 7.5,
-      "headwayGapMin": 14.2
-    },
-    {
-      "id": "bus-38-204",
-      "route": "38",
-      "etaSeconds": 600
-    }
-  ]
-}
-```
-
-- Either `etaMinutes` or `etaSeconds` may be provided.
-- If `headwayGapMin` is omitted, the adapter computes separation between consecutive vehicles on the same route automatically and flags vehicles with `headwayGapMin <= 3.5` as trailing buses.
+3. **Optional Custom Override**:
+   - Set `MENIN_SHAARYM_API_URL` (supporting `{stopId}`, `{lat}`, `{lng}`, `{direction}` placeholders), `MENIN_SHAARYM_API_KEY`, and `MENIN_SHAARYM_AUTH_HEADER` to route arrival lookups to a custom feed first.
 
 ---
 
-## 3. Road Congestion — 2GIS Traffic (`ITrafficProvider`)
+## 3. Road Congestion & Corridor Duration — 2GIS + OSRM (`ITrafficProvider`)
 
-- **File**: `apps/api/src/providers/traffic/twogis-traffic.ts`
-- **Fallback**: `HistoricalTrafficAdapter` (`apps/api/src/providers/traffic/historical-traffic.ts`, backed by Prisma `TrafficSnapshot` rows)
-
-### Environment Variables
-
-```env
-TWOGIS_TRAFFIC_API_URL="https://traffic.example.kg/v1/index?lat={lat}&lon={lon}&key={key}"
-TWOGIS_API_KEY="your-2gis-key"
-```
-
-Supported URL template placeholders: `{lat}`, `{lon}`, `{key}`. If `{key}` is not present in the URL template, `TWOGIS_API_KEY` is sent in the `X-API-Key` request header.
-
-### Accepted JSON Response Shape
-
-```json
-{
-  "index": 7,
-  "durationMinutes": 36,
-  "trend": "RISING"
-}
-```
-
-- `level` is accepted as an alias for `index` (`1..10`).
-- `durationSeconds` is accepted as an alias for `durationMinutes`.
-- `trend` is optional (`FALLING` | `STABLE` | `RISING`, defaulting to `STABLE`).
+- **Adapter**: `apps/api/src/providers/traffic/twogis-traffic.ts`
+- **Fallback Chain (3 Tiers)**:
+  1. **Tier 1 (Live Traffic Index)**: `GET https://jam.api.2gis.com/scores?view=74.297,42.988,74.811,42.758&z=11`
+     - Response: `{"projects":[{"name":"bishkek","score":4,"fetch_radius":5000}]}`
+     - Cached server-side for `5 minutes`.
+  2. **Tier 2 (Live Corridor Road Distance & Free-Flow Duration)**: `GET https://router.project-osrm.org/route/v1/driving/{homeLng},{homeLat};{collegeLng},{collegeLat}?overview=false`
+     - Cached server-side for `30 minutes`.
+     - Free-flow car duration is scaled by urban bus dwell overhead (`1.65x`) and the live 2GIS congestion score (`1..10`).
+  3. **Tier 3 (Historical Fallback)**: `HistoricalTrafficAdapter` backed by Supabase `TrafficSnapshot` hourly aggregates collected every 10 minutes via `pg_cron`.
