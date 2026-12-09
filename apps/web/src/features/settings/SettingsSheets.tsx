@@ -62,7 +62,7 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
   // Add stop state
   const [newStopName, setNewStopName] = useState('');
   const [newStopWalk, setNewStopWalk] = useState(6);
-  const [newStopRoutes, setNewStopRoutes] = useState('10, 12, 38');
+  const [newStopRoutes, setNewStopRoutes] = useState('105, 6, 57');
   const [newStopDir, setNewStopDir] = useState<Direction>('TO_COLLEGE');
   const [catalogQuery, setCatalogQuery] = useState('');
 
@@ -77,8 +77,7 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
     );
   });
 
-  // Notifications state
-  const [checkinTime, setCheckinTime] = useState(snapshot.user.eveningCheckinTime);
+  // Notifications input is controlled directly by snapshot.user.eveningCheckinTime.
 
   return (
     <>
@@ -138,42 +137,52 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
 
                 {day.isClassDay && (
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="rounded-xl bg-black/45 border border-white/[0.06] px-3 py-2 flex items-center justify-between">
+                    <label className="rounded-xl bg-black/45 border border-white/[0.06] px-3 py-2 flex items-center justify-between gap-2">
                       <span className="text-[11px] text-[#8E8E93]">Начало</span>
                       <input
                         type="time"
-                        defaultValue={day.firstClassTime}
-                        onBlur={(e) => {
-                          if (!e.target.value || e.target.value === day.firstClassTime) return;
-                          upsertSchedule.mutate({
-                            dayOfWeek: dow,
-                            isClassDay: true,
-                            firstClassTime: e.target.value,
-                            lastClassTime: day.lastClassTime,
-                            campusWalkMin: day.campusWalkMin,
-                            arriveEarlyMarginMin: day.arriveEarlyMarginMin,
-                          });
+                        value={day.firstClassTime}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          if (!nextVal || nextVal === day.firstClassTime) return;
+                          haptics.light();
+                          upsertSchedule.mutate(
+                            {
+                              dayOfWeek: dow,
+                              isClassDay: true,
+                              firstClassTime: nextVal,
+                              lastClassTime: day.lastClassTime,
+                              campusWalkMin: day.campusWalkMin,
+                              arriveEarlyMarginMin: day.arriveEarlyMarginMin,
+                            },
+                            { onSuccess: () => showToast(`${DAY_NAMES_FULL[dow]}: с ${nextVal}`) }
+                          );
                         }}
-                        className="bg-transparent text-[13px] font-semibold tabular-nums text-white"
+                        className="bg-transparent text-[13px] font-semibold tabular-nums text-white [color-scheme:dark]"
                       />
                     </label>
-                    <label className="rounded-xl bg-black/45 border border-white/[0.06] px-3 py-2 flex items-center justify-between">
+                    <label className="rounded-xl bg-black/45 border border-white/[0.06] px-3 py-2 flex items-center justify-between gap-2">
                       <span className="text-[11px] text-[#8E8E93]">Конец</span>
                       <input
                         type="time"
-                        defaultValue={day.lastClassTime}
-                        onBlur={(e) => {
-                          if (!e.target.value || e.target.value === day.lastClassTime) return;
-                          upsertSchedule.mutate({
-                            dayOfWeek: dow,
-                            isClassDay: true,
-                            firstClassTime: day.firstClassTime,
-                            lastClassTime: e.target.value,
-                            campusWalkMin: day.campusWalkMin,
-                            arriveEarlyMarginMin: day.arriveEarlyMarginMin,
-                          });
+                        value={day.lastClassTime}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          if (!nextVal || nextVal === day.lastClassTime) return;
+                          haptics.light();
+                          upsertSchedule.mutate(
+                            {
+                              dayOfWeek: dow,
+                              isClassDay: true,
+                              firstClassTime: day.firstClassTime,
+                              lastClassTime: nextVal,
+                              campusWalkMin: day.campusWalkMin,
+                              arriveEarlyMarginMin: day.arriveEarlyMarginMin,
+                            },
+                            { onSuccess: () => showToast(`${DAY_NAMES_FULL[dow]}: до ${nextVal}`) }
+                          );
                         }}
-                        className="bg-transparent text-[13px] font-semibold tabular-nums text-white"
+                        className="bg-transparent text-[13px] font-semibold tabular-nums text-white [color-scheme:dark]"
                       />
                     </label>
                   </div>
@@ -633,17 +642,17 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
             </div>
             <input
               type="time"
-              value={checkinTime}
+              value={snapshot.user.eveningCheckinTime}
               onChange={(e) => {
-                setCheckinTime(e.target.value);
-                if (e.target.value) {
+                const nextVal = e.target.value;
+                if (nextVal && nextVal !== snapshot.user.eveningCheckinTime) {
                   updateSettings.mutate(
-                    { eveningCheckinTime: e.target.value },
-                    { onSuccess: () => showToast(`Чек-ин в ${e.target.value}`) }
+                    { eveningCheckinTime: nextVal },
+                    { onSuccess: () => showToast(`Чек-ин в ${nextVal}`) }
                   );
                 }
               }}
-              className="bg-black border border-white/[0.12] rounded-xl px-2.5 py-1.5 text-[14px] font-semibold tabular-nums text-white"
+              className="bg-black border border-white/[0.12] rounded-xl px-2.5 py-1.5 text-[14px] font-semibold tabular-nums text-white [color-scheme:dark]"
             />
           </label>
 

@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import { memo } from 'react';
 
 export type ProgressTone = 'amber' | 'free' | 'alert';
 
@@ -13,7 +13,10 @@ const TONE_COLOR: Record<ProgressTone, string> = {
   alert: 'bg-[#FF453A]',
 };
 
-export function MicroProgress({ value, tone = 'amber' }: MicroProgressProps) {
+export const MicroProgress = memo(function MicroProgress({
+  value,
+  tone = 'amber',
+}: MicroProgressProps) {
   const clamped = Math.min(100, Math.max(4, Math.round(value)));
 
   return (
@@ -24,12 +27,10 @@ export function MicroProgress({ value, tone = 'amber' }: MicroProgressProps) {
       aria-valuemin={0}
       aria-valuemax={100}
     >
-      <motion.div
-        className={`h-full rounded-full ${TONE_COLOR[tone]}`}
-        initial={false}
-        animate={{ width: `${clamped}%` }}
-        transition={{ type: 'spring', stiffness: 320, damping: 30 }}
+      <div
+        className={`h-full rounded-full transition-[width] duration-300 ease-out ${TONE_COLOR[tone]}`}
+        style={{ width: `${clamped}%` }}
       />
     </div>
   );
-}
+});

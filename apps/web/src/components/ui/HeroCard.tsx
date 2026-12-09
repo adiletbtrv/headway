@@ -1,7 +1,6 @@
 import type { WeatherCondition } from '@headway/engine';
-import { ArrowLeftRight, Plus, RefreshCw } from 'lucide-react';
-import { motion } from 'motion/react';
-import { useId } from 'react';
+import { ArrowLeftRight, Plus } from 'lucide-react';
+import { memo } from 'react';
 import { haptics } from '../../lib/telegram';
 import { HeadwayLogo } from './HeadwayLogo';
 import { NumberTicker } from './NumberTicker';
@@ -32,11 +31,14 @@ const AMBIENT_TINT: Record<WeatherCondition, string> = {
   ICE: 'rgba(160, 198, 238, 0.11)',
 };
 
-export function HeroCard({
+// Lightweight pre-rasterized monochrome noise tile — avoids live per-frame feTurbulence repaints on mobile WebViews.
+const STATIC_GRAIN_BG =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.28'/%3E%3C/svg%3E\")";
+
+export const HeroCard = memo(function HeroCard({
   liveMode,
   onStatusClick,
   onQuickToggle,
-  isRefreshing,
   avatarUrl,
   initials,
   eyebrow,
@@ -47,11 +49,8 @@ export function HeroCard({
   weatherCondition,
   directionLabel,
 }: HeroCardProps) {
-  const filterId = useId();
-
   return (
-    <motion.section
-      layout
+    <section
       className="relative overflow-hidden rounded-[28px] min-h-[200px] px-5 py-[18px] flex flex-col justify-between border border-white/[0.08]"
       style={{
         background: `
@@ -61,24 +60,15 @@ export function HeroCard({
       }}
       aria-label="Главный статус поездки"
     >
-      {/* Procedural sand-dune ridges + high-frequency monochrome grain */}
+      {/* Static dune ridge highlights + cached grain layer (GPU-friendly, zero repaint flicker) */}
       <svg
-        className="pointer-events-none absolute inset-0 h-full w-full opacity-55"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-50"
         aria-hidden="true"
         preserveAspectRatio="none"
         viewBox="0 0 400 220"
       >
         <defs>
-          <filter id={filterId}>
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.82"
-              numOctaves="4"
-              stitchTiles="stitch"
-            />
-            <feColorMatrix type="saturate" values="0" />
-          </filter>
-          <linearGradient id={`${filterId}-ridge`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <linearGradient id="hero-ridge-grad" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="#ffffff" stopOpacity="0.16" />
             <stop offset="48%" stopColor="#000000" stopOpacity="0.18" />
             <stop offset="100%" stopColor="#ffffff" stopOpacity="0.1" />
@@ -86,7 +76,7 @@ export function HeroCard({
         </defs>
         <path
           d="M-20 155 C 55 110, 125 65, 200 72 C 275 79, 325 32, 420 14 L 420 230 L -20 230 Z"
-          fill={`url(#${filterId}-ridge)`}
+          fill="url(#hero-ridge-grad)"
           opacity="0.6"
         />
         <path
@@ -94,14 +84,12 @@ export function HeroCard({
           fill="#0b0c0e"
           opacity="0.35"
         />
-        <rect
-          width="400"
-          height="220"
-          filter={`url(#${filterId})`}
-          opacity="0.44"
-          style={{ mixBlendMode: 'overlay' }}
-        />
       </svg>
+
+      <div
+        className="pointer-events-none absolute inset-0 opacity-65"
+        style={{ backgroundImage: STATIC_GRAIN_BG, backgroundRepeat: 'repeat' }}
+      />
 
       {/* Subtle weather ambient tint */}
       <div
@@ -111,11 +99,11 @@ export function HeroCard({
         }}
       />
 
-      {/* Top row: Brand + live/sim pill on left; direction/refresh + avatar on right */}
+      {/* Top row: Brand + live/sim pill on left; direction toggle + avatar on right */}
       <div className="relative z-10 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
-            <HeadwayLogo variant="mark" size={20} pulseDot={isRefreshing} />
+            <HeadwayLogo variant="mark" size={20} />
             <span className="text-[18px] leading-none font-semibold tracking-[-0.015em] text-white">
               Headway
             </span>
@@ -126,7 +114,7 @@ export function HeroCard({
               haptics.light();
               onStatusClick();
             }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-black/35 border border-white/[0.12] px-2.5 py-1 text-[10px] font-semibold tracking-[0.06em] uppercase text-white/90 active:scale-95 transition-transform cursor-pointer backdrop-blur-md"
+            className="inline-flex items-center gap-1.5 rounded-full bg-black/45 border border-white/[0.12] px-2.5 py-1 text-[10px] font-semibold tracking-[0.06em] uppercase text-white/90 active:scale-95 transition-transform cursor-pointer"
             aria-label="Режим провайдеров и симулятор"
           >
             <span
@@ -149,15 +137,11 @@ export function HeroCard({
               haptics.light();
               onQuickToggle();
             }}
-            className="w-[38px] h-[38px] rounded-full bg-white/[0.12] border border-white/[0.12] backdrop-blur-md flex items-center justify-center text-white/90 active:scale-95 transition-transform cursor-pointer"
+            className="w-[38px] h-[38px] rounded-full bg-white/[0.14] border border-white/[0.12] flex items-center justify-center text-white/90 active:scale-95 transition-transform cursor-pointer"
             title={directionLabel}
             aria-label={`Сменить направление: ${directionLabel}`}
           >
-            {isRefreshing ? (
-              <RefreshCw className="w-[17px] h-[17px] animate-spin" strokeWidth={1.8} />
-            ) : (
-              <ArrowLeftRight className="w-[17px] h-[17px]" strokeWidth={1.8} />
-            )}
+            <ArrowLeftRight className="w-[17px] h-[17px]" strokeWidth={1.8} />
           </button>
 
           <div
@@ -195,7 +179,7 @@ export function HeroCard({
               haptics.medium();
               onPlusClick();
             }}
-            className="w-[36px] h-[36px] rounded-full bg-white/[0.16] border border-white/[0.14] backdrop-blur-md flex items-center justify-center text-white active:scale-90 transition-transform cursor-pointer shrink-0"
+            className="w-[36px] h-[36px] rounded-full bg-white/[0.16] border border-white/[0.14] flex items-center justify-center text-white active:scale-90 transition-transform cursor-pointer shrink-0"
             aria-label={plusAriaLabel}
           >
             <Plus className="w-[18px] h-[18px]" strokeWidth={2.2} />
@@ -208,6 +192,6 @@ export function HeroCard({
           )}
         </div>
       </div>
-    </motion.section>
+    </section>
   );
-}
+});

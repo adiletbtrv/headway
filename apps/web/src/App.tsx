@@ -12,14 +12,17 @@ import { useUiStore } from './store/ui-store';
 export function App() {
   const activeTab = useUiStore((s) => s.activeTab);
   const setActiveTab = useUiStore((s) => s.setActiveTab);
+  const activeSheet = useUiStore((s) => s.activeSheet);
   const directionOverride = useUiStore((s) => s.directionOverride);
   const oneOffTargetArrival = useUiStore((s) => s.oneOffTargetArrival);
   const toast = useUiStore((s) => s.toast);
 
   const { data: meta } = useAppMeta();
+  // Pause background polling whenever a sheet is open so live polls never interrupt active edits.
   const { data: snapshot, isLoading, isFetching, isError, error, refetch } = useCommuteSnapshot(
     directionOverride,
-    oneOffTargetArrival
+    oneOffTargetArrival,
+    activeSheet !== null
   );
 
   const isAuthGate = isError && error instanceof ApiError && error.status === 401;
@@ -93,32 +96,24 @@ export function App() {
             </button>
           </div>
         ) : (
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={activeTab}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 34, mass: 0.8 }}
-            >
-              {activeTab === 'dashboard' && (
-                <DashboardView snapshot={snapshot} isFetching={isFetching} />
-              )}
-              {activeTab === 'radar' && <RadarView snapshot={snapshot} isFetching={isFetching} />}
-              {activeTab === 'departure' && <DepartureView snapshot={snapshot} />}
-              {activeTab === 'settings' && <SettingsView snapshot={snapshot} />}
-            </motion.div>
-          </AnimatePresence>
+          <div>
+            {activeTab === 'dashboard' && (
+              <DashboardView snapshot={snapshot} isFetching={isFetching} />
+            )}
+            {activeTab === 'radar' && <RadarView snapshot={snapshot} isFetching={isFetching} />}
+            {activeTab === 'departure' && <DepartureView snapshot={snapshot} />}
+            {activeTab === 'settings' && <SettingsView snapshot={snapshot} />}
+          </div>
         )}
       </main>
 
       <AnimatePresence>
         {toast && (
           <motion.div
-            initial={{ opacity: 0, y: -14 }}
+            initial={{ opacity: 0, y: -12 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -14 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ duration: 0.16 }}
             className="fixed top-4 inset-x-0 z-50 flex justify-center pointer-events-none px-4"
             role="status"
             aria-live="polite"

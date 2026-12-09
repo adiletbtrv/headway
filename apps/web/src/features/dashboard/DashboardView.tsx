@@ -221,7 +221,6 @@ export function DashboardView({ snapshot, isFetching }: DashboardViewProps) {
               <button
                 key={mod.id}
                 type="button"
-                disabled={toggleRoutine.isPending}
                 onClick={() => {
                   haptics.light();
                   toggleRoutine.mutate({ moduleId: mod.id, isEnabled: !mod.isEnabled });

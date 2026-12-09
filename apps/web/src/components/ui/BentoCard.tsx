@@ -1,5 +1,4 @@
-import { motion } from 'motion/react';
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { haptics } from '../../lib/telegram';
 import { MicroProgress, type ProgressTone } from './MicroProgress';
 
@@ -17,7 +16,7 @@ interface BentoCardProps {
   delayIndex?: number;
 }
 
-export function BentoCard({
+export const BentoCard = memo(function BentoCard({
   icon,
   badge,
   badgeClassName = 'bg-white/[0.12] text-white',
@@ -28,25 +27,15 @@ export function BentoCard({
   progress,
   progressTone = 'amber',
   onClick,
-  delayIndex = 0,
 }: BentoCardProps) {
   return (
-    <motion.button
+    <button
       type="button"
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{
-        type: 'spring',
-        stiffness: 420,
-        damping: 34,
-        mass: 0.8,
-        delay: delayIndex * 0.04,
-      }}
       onClick={() => {
         haptics.light();
         onClick();
       }}
-      className="w-full rounded-[24px] bg-[#121214] hover:bg-[#19191D] border border-white/[0.06] p-4 min-h-[162px] flex flex-col justify-between text-left transition-colors active:scale-[0.97] cursor-pointer"
+      className="w-full rounded-[24px] bg-[#121214] hover:bg-[#19191D] border border-white/[0.06] p-4 min-h-[162px] flex flex-col justify-between text-left transition-transform duration-150 active:scale-[0.97] cursor-pointer"
     >
       <div className="flex items-start justify-between gap-2 w-full">
         <div className="text-white/95 shrink-0">{icon}</div>
@@ -78,6 +67,6 @@ export function BentoCard({
         </div>
         <MicroProgress value={progress} tone={progressTone} />
       </div>
-    </motion.button>
+    </button>
   );
-}
+});

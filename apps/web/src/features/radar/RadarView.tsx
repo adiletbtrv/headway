@@ -1,6 +1,6 @@
 import type { CommuteSnapshotResponse, ScoredBusOption } from '@headway/engine';
 import { ChevronDown, Clock, ExternalLink, Footprints, MapPin } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import { useState } from 'react';
 import { MicroProgress } from '../../components/ui/MicroProgress';
 import { catchStatusLabel, crowdingBadge } from '../../lib/format';
@@ -12,7 +12,7 @@ interface RadarViewProps {
   isFetching: boolean;
 }
 
-export function RadarView({ snapshot, isFetching }: RadarViewProps) {
+export function RadarView({ snapshot }: RadarViewProps) {
   const directionOverride = useUiStore((s) => s.directionOverride);
   const setDirectionOverride = useUiStore((s) => s.setDirectionOverride);
 
@@ -32,11 +32,10 @@ export function RadarView({ snapshot, isFetching }: RadarViewProps) {
           <h1 className="text-[22px] font-bold tracking-[-0.02em] text-white">Радар остановок</h1>
           <p className="text-[12px] text-[#8E8E93] tabular-nums">
             Бишкек · {snapshot.bishkekTime}
-            {isFetching ? ' · обновление...' : ''}
           </p>
         </div>
         <span className="rounded-full bg-[#121214] border border-white/[0.08] px-3 py-1 text-[11px] font-semibold text-[#F5A623] tabular-nums">
-          {snapshot.providerHealth.transport.source === 'live' ? 'LIVE GPS' : 'SIM 15с'}
+          {snapshot.providerHealth.transport.source !== 'simulator' ? 'LIVE GPS' : 'SIM'}
         </span>
       </header>
 
@@ -220,18 +219,11 @@ export function RadarView({ snapshot, isFetching }: RadarViewProps) {
                         <span>~{veh.predictedArrivalTime}</span>
                       </div>
 
-                      <AnimatePresence initial={false}>
-                        {isSelected && (
-                          <motion.p
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            className="text-[12px] text-white/80 mt-2 pt-2 border-t border-white/[0.06] leading-snug overflow-hidden"
-                          >
-                            {veh.reasonText}
-                          </motion.p>
-                        )}
-                      </AnimatePresence>
+                      {isSelected && (
+                        <p className="text-[12px] text-white/80 mt-2 pt-2 border-t border-white/[0.06] leading-snug">
+                          {veh.reasonText}
+                        </p>
+                      )}
                     </button>
                   );
                 })
