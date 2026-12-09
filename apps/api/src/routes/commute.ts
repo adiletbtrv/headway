@@ -184,6 +184,10 @@ export async function registerCommuteRoutes(
     }
     const tgUser = request.tgUser!;
     const hydrated = await ensureUserWithDefaults(deps.db, tgUser.telegramUserId, tgUser.firstName);
+    const ownsStop = hydrated.stops.some((s) => s.id === body.data.stopId);
+    if (!ownsStop) {
+      return reply.code(404).send({ error: 'Stop not found for user' });
+    }
     const now = new Date();
 
     await deps.db.commuteFeedback.create({

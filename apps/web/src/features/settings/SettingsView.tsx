@@ -61,7 +61,7 @@ export function SettingsView({ snapshot }: SettingsViewProps) {
     {
       sheet: 'settings-notifications',
       icon: Bell,
-      title: 'Уведомления и авто-будильник',
+      title: 'Уведомления и будильник',
       subtitle: snapshot.user.autoAlarmTagEnabled ? 'Тег ALARM:HH:MM включён' : 'Чек-ин в Telegram',
       value: snapshot.user.eveningCheckinTime,
     },

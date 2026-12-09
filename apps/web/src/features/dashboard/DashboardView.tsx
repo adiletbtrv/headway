@@ -4,6 +4,7 @@ import {
   Bell,
   Bus,
   Check,
+  Cloud,
   CloudRain,
   CloudSnow,
   ExternalLink,
@@ -160,7 +161,9 @@ export function DashboardView({ snapshot, isFetching }: DashboardViewProps) {
     ? CloudSnow
     : snapshot.weather.precipitationMm > 0.2
       ? CloudRain
-      : Sun;
+      : snapshot.weather.condition === 'CLOUDY'
+        ? Cloud
+        : Sun;
 
   const handleFeedback = (level: CrowdingLevel) => {
     if (!best) return;
@@ -489,7 +492,7 @@ export function DashboardView({ snapshot, isFetching }: DashboardViewProps) {
         <BentoCard
           delayIndex={3}
           icon={<WeatherIcon className="w-7 h-7" strokeWidth={1.65} />}
-          badge={snapshot.weather.source === 'live' ? 'LIVE' : 'SIM'}
+          badge={snapshot.weather.source !== 'simulator' ? 'LIVE' : 'SIM'}
           title={`Погода · ${snapshot.weather.descriptionRu}`}
           primaryStat={`${snapshot.weather.tempC > 0 ? '+' : ''}${snapshot.weather.tempC}°C`}
           secondaryStat={weatherBuffer > 0 ? `+${weatherBuffer} мин` : 'без буфера'}

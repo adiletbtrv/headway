@@ -24,9 +24,16 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
   const orchestrator = new CommuteOrchestrator(db, providers);
 
   const app = Fastify({
+    bodyLimit: 65_536,
     logger: {
       level: env.NODE_ENV === 'production' ? 'info' : 'warn',
     },
+  });
+
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    return payload;
   });
 
   await app.register(cors, {

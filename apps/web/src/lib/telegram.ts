@@ -23,6 +23,8 @@ interface TelegramWebAppUser {
 
 interface TelegramWebApp {
   initData: string;
+  version?: string;
+  isVersionAtLeast?: (version: string) => boolean;
   initDataUnsafe?: {
     user?: TelegramWebAppUser;
   };
@@ -49,15 +51,24 @@ export function getTelegramWebApp(): TelegramWebApp | null {
   return window.Telegram?.WebApp ?? null;
 }
 
+function supportsTelegramVersion(tg: TelegramWebApp | null, minVersion: string): boolean {
+  if (!tg || !tg.initData) return false;
+  return tg.isVersionAtLeast ? tg.isVersionAtLeast(minVersion) : false;
+}
+
 export function initTelegramMiniApp(): void {
   const tg = getTelegramWebApp();
   if (!tg) return;
   try {
     tg.ready();
     tg.expand();
-    tg.disableVerticalSwipes?.();
-    tg.setHeaderColor?.('#000000');
-    tg.setBackgroundColor?.('#000000');
+    if (supportsTelegramVersion(tg, '7.7')) {
+      tg.disableVerticalSwipes?.();
+    }
+    if (supportsTelegramVersion(tg, '6.1')) {
+      tg.setHeaderColor?.('#000000');
+      tg.setBackgroundColor?.('#000000');
+    }
   } catch {
     // Browser preview without active Telegram bridge.
   }
@@ -89,28 +100,40 @@ export function getTelegramUserDisplay(fallbackName: string): {
 export const haptics = {
   light: (): void => {
     try {
-      getTelegramWebApp()?.HapticFeedback?.impactOccurred('light');
+      const tg = getTelegramWebApp();
+      if (supportsTelegramVersion(tg, '6.1')) {
+        tg?.HapticFeedback?.impactOccurred('light');
+      }
     } catch {
       // No-op outside Telegram.
     }
   },
   medium: (): void => {
     try {
-      getTelegramWebApp()?.HapticFeedback?.impactOccurred('medium');
+      const tg = getTelegramWebApp();
+      if (supportsTelegramVersion(tg, '6.1')) {
+        tg?.HapticFeedback?.impactOccurred('medium');
+      }
     } catch {
       // No-op outside Telegram.
     }
   },
   select: (): void => {
     try {
-      getTelegramWebApp()?.HapticFeedback?.selectionChanged();
+      const tg = getTelegramWebApp();
+      if (supportsTelegramVersion(tg, '6.1')) {
+        tg?.HapticFeedback?.selectionChanged();
+      }
     } catch {
       // No-op outside Telegram.
     }
   },
   success: (): void => {
     try {
-      getTelegramWebApp()?.HapticFeedback?.notificationOccurred('success');
+      const tg = getTelegramWebApp();
+      if (supportsTelegramVersion(tg, '6.1')) {
+        tg?.HapticFeedback?.notificationOccurred('success');
+      }
     } catch {
       // No-op outside Telegram.
     }
@@ -119,7 +142,7 @@ export const haptics = {
 
 export function openExternalLink(url: string): void {
   const tg = getTelegramWebApp();
-  if (tg?.openLink) {
+  if (tg?.openLink && tg.initData) {
     tg.openLink(url);
     return;
   }
@@ -128,7 +151,9 @@ export function openExternalLink(url: string): void {
 
 export function useTelegramBackButton(active: boolean, onBack: () => void): void {
   useEffect(() => {
-    const bb = getTelegramWebApp()?.BackButton;
+    const tg = getTelegramWebApp();
+    if (!supportsTelegramVersion(tg, '6.1')) return;
+    const bb = tg?.BackButton;
     if (!bb) return;
     if (active) {
       bb.show();
