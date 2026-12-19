@@ -244,6 +244,24 @@ export function useCreateReminder() {
   });
 }
 
+export interface GeocodePlace {
+  label: string;
+  subtitle: string;
+  lat: number;
+  lng: number;
+}
+
+export function useGeocodeSearch(query: string) {
+  const trimmed = query.trim();
+  return useQuery({
+    queryKey: ['geocode', trimmed],
+    queryFn: () =>
+      apiFetch<{ results: GeocodePlace[] }>(`/v1/geocode?q=${encodeURIComponent(trimmed)}`),
+    enabled: trimmed.length >= 2,
+    staleTime: 10 * 60_000,
+  });
+}
+
 export function useUpdateSettings() {
   return useOptimisticSnapshotMutation({
     mutationFn: (payload: {
@@ -256,6 +274,11 @@ export function useUpdateSettings() {
       simulatorScenario?: SimulatorScenario;
       phaseOverride?: DayPhase | null;
       alarmLocked?: boolean;
+      collegeName?: string;
+      collegeLat?: number;
+      collegeLng?: number;
+      homeLat?: number;
+      homeLng?: number;
     }) =>
       apiFetch<CommuteSnapshotResponse>('/v1/settings', {
         method: 'PATCH',
@@ -283,6 +306,11 @@ export function useUpdateSettings() {
           ? { simulatorScenario: patch.simulatorScenario }
           : {}),
         ...(patch.phaseOverride !== undefined ? { phaseOverride: patch.phaseOverride } : {}),
+        ...(patch.collegeName !== undefined ? { collegeName: patch.collegeName } : {}),
+        ...(patch.collegeLat !== undefined ? { collegeLat: patch.collegeLat } : {}),
+        ...(patch.collegeLng !== undefined ? { collegeLng: patch.collegeLng } : {}),
+        ...(patch.homeLat !== undefined ? { homeLat: patch.homeLat } : {}),
+        ...(patch.homeLng !== undefined ? { homeLng: patch.homeLng } : {}),
       },
     }),
   });

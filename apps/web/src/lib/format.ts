@@ -2,6 +2,7 @@ import type {
   CatchStatus,
   CrowdingLevel,
   DayPhase,
+  ScheduleDay,
   SimulatorScenario,
   TrafficTrend,
 } from '@headway/engine';
@@ -26,6 +27,32 @@ export const DAY_NAMES_FULL: Record<number, string> = {
   0: 'Воскресенье',
 };
 
+export function formatScheduleSummary(schedule: ScheduleDay[]): string {
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  const active = order
+    .map((dow) => schedule.find((d) => d.dayOfWeek === dow))
+    .filter((d): d is ScheduleDay => Boolean(d?.isClassDay));
+  if (active.length === 0) return 'Нет учебных дней';
+  return active.map((d) => DAY_NAMES_SHORT[d.dayOfWeek]).join(', ');
+}
+
+export function findNextClassDay(
+  schedule: ScheduleDay[],
+  currentDow: number
+): { dayName: string; firstClassTime: string } | null {
+  for (let offset = 1; offset <= 7; offset++) {
+    const dow = (currentDow + offset) % 7;
+    const match = schedule.find((d) => d.dayOfWeek === dow && d.isClassDay);
+    if (match) {
+      return {
+        dayName: (DAY_NAMES_FULL[dow] ?? '').toLowerCase(),
+        firstClassTime: match.firstClassTime,
+      };
+    }
+  }
+  return null;
+}
+
 export function crowdingBadge(level: CrowdingLevel): {
   label: string;
   colorClass: string;
@@ -34,20 +61,20 @@ export function crowdingBadge(level: CrowdingLevel): {
   switch (level) {
     case 'FREE':
       return {
-        label: 'ПУСТОЙ',
-        colorClass: 'text-[#32D74B] bg-[#32D74B]/15',
+        label: 'Свободно',
+        colorClass: 'text-[#32D74B] bg-[#32D74B]/14',
         dotClass: 'bg-[#32D74B]',
       };
     case 'MODERATE':
       return {
-        label: 'НОРМ',
-        colorClass: 'text-[#F5A623] bg-[#F5A623]/15',
+        label: 'Средне',
+        colorClass: 'text-[#F5A623] bg-[#F5A623]/14',
         dotClass: 'bg-[#F5A623]',
       };
     case 'PACKED':
       return {
-        label: 'БИТКОМ',
-        colorClass: 'text-[#FF453A] bg-[#FF453A]/15',
+        label: 'Тесно',
+        colorClass: 'text-[#FF453A] bg-[#FF453A]/14',
         dotClass: 'bg-[#FF453A]',
       };
   }
@@ -59,20 +86,20 @@ export function catchStatusLabel(status: CatchStatus): {
 } {
   switch (status) {
     case 'CATCHABLE':
-      return { label: 'Успеешь', className: 'text-[#32D74B] bg-[#32D74B]/12' };
+      return { label: 'Успеваешь', className: 'text-[#32D74B] bg-[#32D74B]/12' };
     case 'SPRINT_RISK':
-      return { label: 'Ускорься', className: 'text-[#F5A623] bg-[#F5A623]/12' };
+      return { label: 'Впритык', className: 'text-[#F5A623] bg-[#F5A623]/12' };
     case 'MISSED':
-      return { label: 'Не успеешь', className: 'text-[#FF453A] bg-[#FF453A]/12' };
+      return { label: 'Не успеть', className: 'text-[#FF453A] bg-[#FF453A]/12' };
   }
 }
 
 export function trafficTrendLabel(trend: TrafficTrend): string {
   switch (trend) {
     case 'FALLING':
-      return '↓ спадают';
+      return 'спадают';
     case 'RISING':
-      return '↑ растут';
+      return 'усиливаются';
     case 'STABLE':
       return 'ровно';
   }
@@ -89,7 +116,7 @@ export function phaseLabel(phase: DayPhase | null): string {
     case 'ON_THE_WAY':
       return 'В пути';
     case 'AT_COLLEGE_EXIT':
-      return 'В колледже';
+      return 'После пар';
     case 'DAY_OFF':
       return 'Выходной';
   }
@@ -102,7 +129,7 @@ export function scenarioLabel(scenario: SimulatorScenario): string {
     case 'SNOW_TRAFFIC_JAM':
       return 'Снег и пробки 9/10';
     case 'BUS_BUNCHING':
-      return 'Эффект паровозика';
+      return 'Два автобуса подряд';
     case 'EVENING_PEAK':
       return 'Вечерний час пик';
   }

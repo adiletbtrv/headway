@@ -12,6 +12,7 @@ export type ActiveSheet =
   | 'delay'
   | 'simulator'
   | 'oneoff'
+  | 'settings-places'
   | 'settings-schedule'
   | 'settings-routines'
   | 'settings-stops'

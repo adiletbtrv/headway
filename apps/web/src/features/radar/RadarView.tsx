@@ -1,8 +1,7 @@
-import type { CommuteSnapshotResponse, ScoredBusOption } from '@headway/engine';
-import { ChevronDown, Clock, ExternalLink, Footprints, MapPin } from 'lucide-react';
-import { motion } from 'motion/react';
-import { useState } from 'react';
-import { MicroProgress } from '../../components/ui/MicroProgress';
+import type { CommuteSnapshotResponse, LiveMapVehicle } from '@headway/engine';
+import { Clock, ExternalLink, Footprints, GraduationCap, Home, MapPin } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { LiveTransitMap, type MapFocusPoint } from '../../components/ui/LiveTransitMap';
 import { catchStatusLabel, crowdingBadge } from '../../lib/format';
 import { haptics, openExternalLink } from '../../lib/telegram';
 import { useUiStore } from '../../store/ui-store';
@@ -17,213 +16,278 @@ export function RadarView({ snapshot }: RadarViewProps) {
   const setDirectionOverride = useUiStore((s) => s.setDirectionOverride);
 
   const activeDirection = directionOverride ?? snapshot.direction;
-  const [selectedVehicleKey, setSelectedVehicleKey] = useState<string | null>(
-    snapshot.bestOption?.vehicleKey ?? null
-  );
+  const [routeFilter, setRouteFilter] = useState<string | null>(null);
+  const [showAllBuses, setShowAllBuses] = useState(false);
+  const [selectedVehicle, setSelectedVehicle] = useState<LiveMapVehicle | null>(null);
+  const [focusPoint, setFocusPoint] = useState<MapFocusPoint | null>(null);
 
-  const allOptions = snapshot.rankedStops.flatMap((s) => s.arrivals);
-  const selectedOption: ScoredBusOption | null =
-    allOptions.find((o) => o.vehicleKey === selectedVehicleKey) ?? snapshot.bestOption ?? null;
+  // Deduplicated route list across active stops for clean filter pills.
+  const myRoutes = useMemo(() => {
+    const set = new Set<string>();
+    for (const entry of snapshot.rankedStops) {
+      for (const r of entry.stop.routeNumbers) set.add(r);
+    }
+    return Array.from(set).slice(0, 8);
+  }, [snapshot.rankedStops]);
+
+  const visibleCount = useMemo(() => {
+    return (snapshot.liveVehicles ?? []).filter((v) => {
+      if (routeFilter) return v.routeNumber === routeFilter;
+      if (showAllBuses) return true;
+      return v.isTrackedRoute;
+    }).length;
+  }, [snapshot.liveVehicles, routeFilter, showAllBuses]);
+
+  const focusOn = (lat: number, lng: number, zoom = 15) => {
+    haptics.light();
+    setFocusPoint({ lat, lng, zoom, nonce: Date.now() });
+  };
 
   return (
-    <div className="space-y-4">
-      <header className="flex items-center justify-between gap-2 px-1">
+    <div className="space-y-3.5">
+      {/* Header + Direction Switcher */}
+      <header className="flex items-center justify-between gap-2 px-0.5">
         <div>
-          <h1 className="text-[22px] font-bold tracking-[-0.02em] text-white">Радар остановок</h1>
+          <h1 className="text-[20px] font-bold tracking-[-0.02em] text-white">Карта</h1>
           <p className="text-[12px] text-[#8E8E93] tabular-nums">
-            Бишкек · {snapshot.bishkekTime}
+            На карте: {visibleCount} автобусов · {snapshot.bishkekTime}
           </p>
         </div>
-        <span className="rounded-full bg-[#121214] border border-white/[0.08] px-3 py-1 text-[11px] font-semibold text-[#F5A623] tabular-nums">
-          {snapshot.providerHealth.transport.source !== 'simulator' ? 'LIVE GPS' : 'SIM'}
-        </span>
+
+        <div className="rounded-full bg-[#121214] border border-white/[0.08] p-0.5 flex items-center">
+          {(
+            [
+              { id: 'TO_COLLEGE', label: 'В колледж' },
+              { id: 'TO_HOME', label: 'Домой' },
+            ] as const
+          ).map((dir) => {
+            const active = activeDirection === dir.id;
+            return (
+              <button
+                key={dir.id}
+                type="button"
+                onClick={() => {
+                  if (active) return;
+                  haptics.select();
+                  setDirectionOverride(dir.id);
+                }}
+                className={`h-8 px-3 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
+                  active ? 'bg-white text-black' : 'text-[#8E8E93] hover:text-white'
+                }`}
+              >
+                {dir.label}
+              </button>
+            );
+          })}
+        </div>
       </header>
 
-      {/* Segmented direction switch */}
-      <div className="rounded-full bg-[#121214] border border-white/[0.08] p-1 flex items-center">
-        {(
-          [
-            { id: 'TO_COLLEGE', label: 'В колледж' },
-            { id: 'TO_HOME', label: 'Домой' },
-          ] as const
-        ).map((dir) => {
-          const active = activeDirection === dir.id;
+      {/* Route Filter Chips */}
+      <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
+        <button
+          type="button"
+          onClick={() => {
+            haptics.select();
+            setRouteFilter(null);
+            setShowAllBuses(false);
+          }}
+          className={`shrink-0 h-8 px-3 rounded-full text-[12px] font-semibold border cursor-pointer transition-colors ${
+            !routeFilter && !showAllBuses
+              ? 'bg-white text-black border-white'
+              : 'bg-[#121214] text-[#C8CBD1] border-white/[0.08]'
+          }`}
+        >
+          Мои маршруты
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            haptics.select();
+            setRouteFilter(null);
+            setShowAllBuses(true);
+          }}
+          className={`shrink-0 h-8 px-3 rounded-full text-[12px] font-semibold border cursor-pointer transition-colors ${
+            !routeFilter && showAllBuses
+              ? 'bg-white text-black border-white'
+              : 'bg-[#121214] text-[#C8CBD1] border-white/[0.08]'
+          }`}
+        >
+          Все автобусы
+        </button>
+        {myRoutes.map((route) => {
+          const active = routeFilter === route;
           return (
             <button
-              key={dir.id}
+              key={route}
               type="button"
               onClick={() => {
                 haptics.select();
-                setDirectionOverride(dir.id);
+                setRouteFilter(active ? null : route);
               }}
-              className="relative flex-1 h-10 rounded-full text-[13px] font-semibold cursor-pointer transition-colors"
+              className={`shrink-0 h-8 px-3 rounded-full text-[12px] font-semibold tabular-nums border cursor-pointer transition-colors ${
+                active
+                  ? 'bg-[#F5A623] text-black border-[#F5A623]'
+                  : 'bg-[#121214] text-white/85 border-white/[0.08]'
+              }`}
             >
-              {active && (
-                <motion.span
-                  layoutId="radar-dir-pill"
-                  transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                  className="absolute inset-0 rounded-full bg-white/[0.12]"
-                />
-              )}
-              <span className={`relative z-10 ${active ? 'text-white' : 'text-[#8E8E93]'}`}>
-                {dir.label}
-              </span>
+              №{route}
             </button>
           );
         })}
       </div>
 
-      {/* Expandable Door-to-Classroom Timeline for currently selected bus */}
-      {selectedOption && (
-        <section className="rounded-[24px] bg-[#121214] border border-white/[0.08] p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[11px] uppercase tracking-[0.08em] text-[#8E8E93]">
-                Маршрут до двери · №{selectedOption.routeNumber}
+      {/* Interactive Dark OLED Bishkek Transit Map */}
+      <section className="relative w-full h-[46dvh] min-h-[300px] max-h-[430px] rounded-[26px] overflow-hidden border border-white/[0.09]">
+        <LiveTransitMap
+          snapshot={snapshot}
+          routeFilter={routeFilter}
+          showAllBuses={showAllBuses}
+          selectedVehicleId={selectedVehicle?.id ?? null}
+          onSelectVehicle={(veh) => {
+            haptics.light();
+            setSelectedVehicle(veh);
+            setFocusPoint({ lat: veh.lat, lng: veh.lng, zoom: 15, nonce: Date.now() });
+          }}
+          focusPoint={focusPoint}
+        />
+
+        {/* Quick center buttons: Home & College */}
+        <div className="absolute right-3 bottom-3 z-[400] flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => focusOn(snapshot.user.homeLat, snapshot.user.homeLng, 15)}
+            aria-label="Показать дом на карте"
+            className="w-9 h-9 rounded-full bg-[#141417]/90 border border-white/[0.14] text-white flex items-center justify-center shadow-lg active:scale-95 cursor-pointer"
+          >
+            <Home className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => focusOn(snapshot.user.collegeLat, snapshot.user.collegeLng, 15)}
+            aria-label="Показать колледж на карте"
+            className="w-9 h-9 rounded-full bg-[#141417]/90 border border-white/[0.14] text-[#F5A623] flex items-center justify-center shadow-lg active:scale-95 cursor-pointer"
+          >
+            <GraduationCap className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Floating selected bus info pill */}
+        {selectedVehicle && (
+          <div className="absolute left-3 bottom-3 right-14 z-[400] rounded-2xl bg-[#141417]/95 border border-white/[0.14] px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[14px] font-bold text-white tabular-nums">
+                Автобус №{selectedVehicle.routeNumber}
               </p>
-              <p className="text-[16px] font-semibold text-white mt-0.5 tabular-nums">
-                Прибытие ~{selectedOption.predictedArrivalTime} (
-                {Math.round(selectedOption.doorToDoorMin)} мин)
+              <p className="text-[11px] text-[#8E8E93] tabular-nums">
+                Скорость ~{selectedVehicle.speedKmh} км/ч · движется по маршруту
               </p>
             </div>
             <button
               type="button"
-              onClick={() => {
-                haptics.light();
-                openExternalLink(selectedOption.yandexGoUrl);
-              }}
-              className="h-9 px-3 rounded-full bg-white/[0.08] text-[#F5A623] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              onClick={() => setSelectedVehicle(null)}
+              className="text-[11px] font-semibold text-[#F5A623] shrink-0 cursor-pointer"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
-              Go
+              Скрыть
             </button>
           </div>
+        )}
+      </section>
 
-          <div className="grid grid-cols-4 gap-2 text-center">
-            {[
-              { label: 'Пешком', val: `${selectedOption.adjustedWalkMin}м` },
-              { label: 'Ждать', val: `${Math.round(selectedOption.waitAtStopMin)}м` },
-              { label: 'Автобус', val: `${selectedOption.rideMin}м` },
-              {
-                label: activeDirection === 'TO_COLLEGE' ? 'Корпус' : 'До дома',
-                val: `${selectedOption.campusWalkMin}м`,
-              },
-            ].map((seg) => (
-              <div
-                key={seg.label}
-                className="rounded-xl bg-black/50 border border-white/[0.05] py-2 px-1"
-              >
-                <p className="text-[10px] text-[#8E8E93]">{seg.label}</p>
-                <p className="text-[14px] font-bold tabular-nums text-white mt-0.5">{seg.val}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      {/* Nearest Stops & Live Arrivals */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between px-0.5">
+          <h2 className="text-[15px] font-semibold text-white">Ближайшие остановки</h2>
+          <button
+            type="button"
+            onClick={() => {
+              haptics.light();
+              openExternalLink(snapshot.yandexGoUrl);
+            }}
+            className="text-[12px] font-medium text-[#F5A623] inline-flex items-center gap-1 cursor-pointer"
+          >
+            Яндекс Go
+            <ExternalLink className="w-3.5 h-3.5" />
+          </button>
+        </div>
 
-      {/* Ranked stops list */}
-      <div className="space-y-3">
         {snapshot.rankedStops.map((entry, idx) => (
           <section
             key={entry.stop.id}
-            className="rounded-[24px] bg-[#121214] border border-white/[0.06] p-4 space-y-3"
+            className="rounded-[22px] bg-[#121214] border border-white/[0.06] p-3.5 space-y-2.5"
           >
-            <div className="flex items-start justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => focusOn(entry.stop.lat, entry.stop.lng, 16)}
+              className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+            >
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <MapPin className="w-4 h-4 text-[#F5A623] shrink-0" strokeWidth={1.8} />
-                  <h2 className="text-[15px] font-semibold text-white truncate">
+                <div className="flex items-center gap-1.5">
+                  <MapPin
+                    className={`w-4 h-4 shrink-0 ${idx === 0 ? 'text-[#F5A623]' : 'text-[#8E8E93]'}`}
+                  />
+                  <span className="text-[15px] font-semibold text-white truncate">
                     {entry.stop.name}
-                  </h2>
-                </div>
-                <p className="text-[12px] text-[#8E8E93] mt-1 flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 tabular-nums">
-                    <Footprints className="w-3.5 h-3.5" />
-                    {entry.adjustedWalkMin} мин пешком
                   </span>
+                </div>
+                <p className="text-[12px] text-[#8E8E93] mt-0.5 flex items-center gap-1.5 tabular-nums">
+                  <Footprints className="w-3.5 h-3.5" />
+                  <span>{entry.adjustedWalkMin} мин пешком</span>
                   <span>·</span>
-                  <span>№ {entry.stop.routeNumbers.join(', ')}</span>
+                  <span>№{entry.stop.routeNumbers.join(', ')}</span>
                 </p>
               </div>
+              {idx === 0 && (
+                <span className="shrink-0 rounded-full bg-[#F5A623]/15 text-[#F5A623] px-2.5 py-1 text-[11px] font-semibold">
+                  Удобнее
+                </span>
+              )}
+            </button>
 
-              <span
-                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold tabular-nums ${
-                  idx === 0
-                    ? 'bg-[#F5A623]/15 text-[#F5A623]'
-                    : 'bg-white/[0.08] text-white/85'
-                }`}
-              >
-                {entry.score}/100{idx === 0 ? ' · Топ' : ''}
-              </span>
-            </div>
-
-            <MicroProgress value={entry.score} tone={idx === 0 ? 'amber' : 'free'} />
-
-            <div className="space-y-2 pt-0.5">
+            <div className="space-y-1.5">
               {entry.arrivals.length === 0 ? (
-                <p className="text-[13px] text-[#8E8E93] py-2">
-                  Нет ближайших машин в этом направлении.
+                <p className="text-[12px] text-[#8E8E93] py-1">
+                  Сейчас рядом нет подходящих рейсов.
                 </p>
               ) : (
-                entry.arrivals.slice(0, 4).map((veh) => {
+                entry.arrivals.slice(0, 3).map((veh) => {
                   const crowd = crowdingBadge(veh.crowdingLevel);
                   const catchInfo = catchStatusLabel(veh.catchStatus);
-                  const isSelected = selectedOption?.vehicleKey === veh.vehicleKey;
-
+                  const liveMatch = (snapshot.liveVehicles ?? []).find(
+                    (lv) => lv.routeNumber === veh.routeNumber
+                  );
                   return (
                     <button
                       key={veh.vehicleKey}
                       type="button"
                       onClick={() => {
-                        haptics.light();
-                        setSelectedVehicleKey(veh.vehicleKey);
+                        if (liveMatch) {
+                          setSelectedVehicle(liveMatch);
+                          focusOn(liveMatch.lat, liveMatch.lng, 15);
+                        } else {
+                          focusOn(entry.stop.lat, entry.stop.lng, 15);
+                        }
                       }}
-                      className={`w-full rounded-[18px] px-3.5 py-3 border text-left transition-colors active:scale-[0.98] cursor-pointer ${
-                        isSelected
-                          ? 'bg-white/[0.07] border-[#F5A623]/45'
-                          : 'bg-black/40 border-white/[0.05] hover:bg-white/[0.04]'
-                      }`}
+                      className="w-full rounded-2xl bg-black/45 border border-white/[0.05] px-3 py-2.5 flex items-center justify-between gap-2 text-left active:scale-[0.99] cursor-pointer"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className={`w-2 h-2 rounded-full shrink-0 ${crowd.dotClass}`} />
-                          <span className="text-[16px] font-bold tabular-nums text-white">
-                            №{veh.routeNumber}
-                          </span>
-                          <span
-                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${catchInfo.className}`}
-                          >
-                            {catchInfo.label}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[14px] font-bold tabular-nums text-[#F5A623] inline-flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5" />
-                            {Math.round(veh.etaMinutes)}м
-                          </span>
-                          <ChevronDown
-                            className={`w-4 h-4 text-[#8E8E93] transition-transform ${
-                              isSelected ? 'rotate-180 text-white' : ''
-                            }`}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between text-[12px] text-[#8E8E93] mt-1.5 tabular-nums">
-                        <span>
-                          {veh.headwayGapMin !== null
-                            ? `интервал ${veh.headwayGapMin} мин · ${crowd.label.toLowerCase()}`
-                            : crowd.label.toLowerCase()}
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${crowd.dotClass}`} />
+                        <span className="text-[15px] font-bold tabular-nums text-white">
+                          №{veh.routeNumber}
                         </span>
-                        <span>~{veh.predictedArrivalTime}</span>
+                        <span className="text-[12px] text-[#8E8E93]">{crowd.label}</span>
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${catchInfo.className}`}
+                        >
+                          {catchInfo.label}
+                        </span>
                       </div>
 
-                      {isSelected && (
-                        <p className="text-[12px] text-white/80 mt-2 pt-2 border-t border-white/[0.06] leading-snug">
-                          {veh.reasonText}
-                        </p>
-                      )}
+                      <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                        <span className="text-[14px] font-bold text-[#F5A623] inline-flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5" />
+                          {Math.round(veh.etaMinutes)} мин
+                        </span>
+                      </div>
                     </button>
                   );
                 })

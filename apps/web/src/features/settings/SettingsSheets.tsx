@@ -5,7 +5,7 @@ import type {
   ProviderMode,
   SimulatorScenario,
 } from '@headway/engine';
-import { Check, Minus, Plus, Search, Trash2 } from 'lucide-react';
+import { Check, MapPin, Minus, Plus, Search, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { BottomSheet } from '../../components/ui/BottomSheet';
 import {
@@ -13,6 +13,7 @@ import {
   useCreateStop,
   useDeleteRoutineModule,
   useDeleteStop,
+  useGeocodeSearch,
   useTransportCatalog,
   useUpdateRoutineModule,
   useUpdateSettings,
@@ -55,15 +56,23 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
   const createStop = useCreateStop();
   const deleteStop = useDeleteStop();
 
+  // Places editor state
+  const [placeTab, setPlaceTab] = useState<'HOME' | 'COLLEGE'>('HOME');
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [collegeLabelInput, setCollegeLabelInput] = useState(snapshot.user.collegeName);
+  const { data: geocodeData, isFetching: isSearchingPlaces } = useGeocodeSearch(
+    activeSheet === 'settings-places' ? placeQuery : ''
+  );
+
   // Add routine state
   const [newRoutineTitle, setNewRoutineTitle] = useState('');
   const [newRoutineMin, setNewRoutineMin] = useState(10);
 
-  // Add stop state
+  // Stops sheet state
+  const [stopsDirTab, setStopsDirTab] = useState<Direction>('TO_COLLEGE');
   const [newStopName, setNewStopName] = useState('');
-  const [newStopWalk, setNewStopWalk] = useState(6);
-  const [newStopRoutes, setNewStopRoutes] = useState('105, 6, 57');
-  const [newStopDir, setNewStopDir] = useState<Direction>('TO_COLLEGE');
+  const [newStopWalk, setNewStopWalk] = useState(5);
+  const [newStopRoutes, setNewStopRoutes] = useState('105, 6');
   const [catalogQuery, setCatalogQuery] = useState('');
 
   const { data: catalog } = useTransportCatalog(activeSheet === 'settings-stops');
@@ -73,29 +82,165 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
     return (
       st.name.toLowerCase().includes(q) ||
       st.district.toLowerCase().includes(q) ||
-      st.routeNumbers.some((r) => r.includes(q))
+      st.routeNumbers.some((r) => r.toLowerCase().includes(q))
     );
   });
-
-  // Notifications input is controlled directly by snapshot.user.eveningCheckinTime.
+  const stopsForTab = snapshot.stops.filter((s) => s.direction === stopsDirTab);
 
   return (
     <>
+      {/* Home & College Address Sheet */}
+      <BottomSheet
+        open={activeSheet === 'settings-places'}
+        onClose={closeSheet}
+        title="Дом и место учёбы"
+        subtitle="Укажи адреса в Бишкеке — по ним строятся карта и расчёт времени"
+      >
+        <div className="space-y-3.5">
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-black/50 p-1 border border-white/[0.07]">
+            {(
+              [
+                { id: 'HOME', label: 'Дом' },
+                { id: 'COLLEGE', label: 'Колледж / Работа' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  haptics.select();
+                  setPlaceTab(tab.id);
+                  setPlaceQuery('');
+                }}
+                className={`h-9 rounded-xl text-[13px] font-semibold transition-colors cursor-pointer ${
+                  placeTab === tab.id ? 'bg-white text-black' : 'text-[#8E8E93]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="rounded-2xl bg-[#1B1B1F] border border-white/[0.06] px-3.5 py-3 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[12px] text-[#8E8E93]">
+                {placeTab === 'HOME' ? 'Текущая точка дома' : 'Текущая точка назначения'}
+              </p>
+              <p className="text-[14px] font-semibold text-white truncate mt-0.5">
+                {placeTab === 'HOME'
+                  ? `${snapshot.user.homeLat.toFixed(4)}, ${snapshot.user.homeLng.toFixed(4)}`
+                  : `${snapshot.user.collegeName} (${snapshot.user.collegeLat.toFixed(4)}, ${snapshot.user.collegeLng.toFixed(4)})`}
+              </p>
+            </div>
+            <MapPin className="w-4 h-4 text-[#F5A623] shrink-0" />
+          </div>
+
+          {placeTab === 'COLLEGE' && (
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={collegeLabelInput}
+                onChange={(e) => setCollegeLabelInput(e.target.value)}
+                placeholder="Название (напр. IT&Business College)"
+                className="flex-1 h-10 rounded-xl bg-[#1B1B1F] border border-white/[0.08] px-3 text-[13px] text-white placeholder:text-[#5E5E64]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const trimmed = collegeLabelInput.trim();
+                  if (!trimmed) return;
+                  haptics.light();
+                  updateSettings.mutate(
+                    { collegeName: trimmed },
+                    { onSuccess: () => showToast('Название обновлено') }
+                  );
+                }}
+                className="h-10 px-3.5 rounded-xl bg-white text-black text-[12px] font-semibold cursor-pointer"
+              >
+                Сохранить
+              </button>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#5E5E64] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={placeQuery}
+                onChange={(e) => setPlaceQuery(e.target.value)}
+                placeholder="Поиск адреса в Бишкеке (напр. Улан-2, Анкара 87)"
+                className="w-full h-11 rounded-2xl bg-[#1B1B1F] border border-white/[0.08] pl-9 pr-3 text-[13px] text-white placeholder:text-[#5E5E64]"
+              />
+            </div>
+
+            {isSearchingPlaces && (
+              <p className="text-[12px] text-[#8E8E93] px-1">Ищем адреса в Бишкеке...</p>
+            )}
+
+            <div className="space-y-1.5">
+              {(geocodeData?.results ?? []).map((place) => (
+                <button
+                  key={`${place.lat}-${place.lng}`}
+                  type="button"
+                  onClick={() => {
+                    haptics.medium();
+                    if (placeTab === 'HOME') {
+                      updateSettings.mutate(
+                        { homeLat: place.lat, homeLng: place.lng },
+                        {
+                          onSuccess: () => {
+                            showToast(`Дом: ${place.label}`);
+                            setPlaceQuery('');
+                          },
+                        }
+                      );
+                    } else {
+                      setCollegeLabelInput(place.label);
+                      updateSettings.mutate(
+                        {
+                          collegeName: place.label,
+                          collegeLat: place.lat,
+                          collegeLng: place.lng,
+                        },
+                        {
+                          onSuccess: () => {
+                            showToast(`Колледж: ${place.label}`);
+                            setPlaceQuery('');
+                          },
+                        }
+                      );
+                    }
+                  }}
+                  className="w-full rounded-2xl bg-[#1B1B1F] hover:bg-[#222228] border border-white/[0.06] px-3.5 py-2.5 text-left flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-semibold text-white truncate">{place.label}</p>
+                    <p className="text-[11px] text-[#8E8E93] truncate">{place.subtitle}</p>
+                  </div>
+                  <span className="text-[11px] font-semibold text-[#F5A623] shrink-0">Выбрать</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </BottomSheet>
+
       {/* Schedule Sheet */}
       <BottomSheet
         open={activeSheet === 'settings-schedule'}
         onClose={closeSheet}
         title="Расписание пар"
-        subtitle="Дни учёбы, начало первой и конец последней пары"
+        subtitle="Включи учебные дни и укажи начало первой и конец последней пары"
       >
         <div className="space-y-2.5">
           {ORDERED_DAYS.map((dow) => {
             const day = snapshot.schedule.find((s) => s.dayOfWeek === dow) ?? {
               id: `d-${dow}`,
               dayOfWeek: dow,
-              isClassDay: dow !== 0,
+              isClassDay: false,
               firstClassTime: '08:30',
-              lastClassTime: '16:10',
+              lastClassTime: '12:10',
               campusWalkMin: 4,
               arriveEarlyMarginMin: 8,
             };
@@ -193,18 +338,18 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
         </div>
       </BottomSheet>
 
-      {/* Routines Sheet */}
+      {/* Morning Prep Sheet */}
       <BottomSheet
         open={activeSheet === 'settings-routines'}
         onClose={closeSheet}
-        title="Модули сборов"
-        subtitle="Базовые сборы и длительность каждого утреннего модуля"
+        title="Утренние сборы"
+        subtitle="Сколько времени тебе нужно с подъёма до выхода из дома"
       >
         <div className="space-y-3">
           <div className="rounded-2xl bg-[#1B1B1F] border border-white/[0.08] p-3.5 flex items-center justify-between">
             <div>
               <p className="text-[14px] font-semibold text-white">Базовые сборы</p>
-              <p className="text-[11px] text-[#8E8E93]">Одеться, собрать рюкзак, выйти</p>
+              <p className="text-[11px] text-[#8E8E93]">Одеться, взять вещи, выйти</p>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -284,7 +429,7 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
                     onClick={() => {
                       haptics.medium();
                       deleteRoutine.mutate(mod.id, {
-                        onSuccess: () => showToast(`Удалён модуль «${mod.title}»`),
+                        onSuccess: () => showToast(`Удалено: ${mod.title}`),
                       });
                     }}
                     className="w-7 h-7 rounded-full bg-[#FF453A]/12 text-[#FF453A] flex items-center justify-center ml-1 cursor-pointer"
@@ -305,7 +450,7 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
                 {
                   onSuccess: () => {
                     setNewRoutineTitle('');
-                    showToast('Модуль добавлен');
+                    showToast('Добавлено в утренние сборы');
                   },
                 }
               );
@@ -314,7 +459,7 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
           >
             <input
               type="text"
-              placeholder="Новый модуль (напр. Кофе)"
+              placeholder="Добавить дело (напр. Кофе)"
               value={newRoutineTitle}
               onChange={(e) => setNewRoutineTitle(e.target.value)}
               className="flex-1 min-w-0 bg-transparent text-[13px] text-white placeholder:text-[#5E5E64] outline-none"
@@ -337,62 +482,81 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
         </div>
       </BottomSheet>
 
-      {/* Stops Sheet */}
+      {/* Stops Sheet — split cleanly by direction */}
       <BottomSheet
         open={activeSheet === 'settings-stops'}
         onClose={closeSheet}
-        title="Остановки и маршруты"
-        subtitle="Список остановок Бишкека с временем пешком и номерами автобусов"
+        title="Мои остановки"
+        subtitle="Укажи остановки рядом с домом и колледжем"
       >
-        <div className="space-y-3">
-          <div className="space-y-2">
-            {snapshot.stops.map((stop) => (
-              <div
-                key={stop.id}
-                className="rounded-2xl bg-[#1B1B1F] border border-white/[0.06] px-3.5 py-3 flex items-center justify-between gap-2"
+        <div className="space-y-3.5">
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-black/50 p-1 border border-white/[0.07]">
+            {(
+              [
+                { id: 'TO_COLLEGE', label: 'В колледж' },
+                { id: 'TO_HOME', label: 'Домой' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  haptics.select();
+                  setStopsDirTab(tab.id);
+                }}
+                className={`h-9 rounded-xl text-[13px] font-semibold transition-colors cursor-pointer ${
+                  stopsDirTab === tab.id ? 'bg-white text-black' : 'text-[#8E8E93]'
+                }`}
               >
-                <div className="min-w-0">
-                  <p className="text-[14px] font-semibold text-white truncate">{stop.name}</p>
-                  <p className="text-[12px] text-[#8E8E93] tabular-nums">
-                    {stop.direction === 'TO_COLLEGE' ? 'В колледж' : 'Домой'} ·{' '}
-                    {stop.direction === 'TO_COLLEGE' ? stop.walkFromHomeMin : stop.walkFromCollegeMin}
-                    м · №{stop.routeNumbers.join(', ')}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  aria-label={`Удалить остановку ${stop.name}`}
-                  onClick={() => {
-                    haptics.medium();
-                    deleteStop.mutate(stop.id, {
-                      onSuccess: () => showToast('Остановка удалена'),
-                    });
-                  }}
-                  className="w-8 h-8 rounded-full bg-[#FF453A]/12 text-[#FF453A] flex items-center justify-center shrink-0 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                {tab.label}
+              </button>
             ))}
           </div>
 
-          <div className="rounded-2xl bg-black/50 border border-white/[0.08] p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[12px] font-semibold text-white">
-                Каталог Бишкека (e-meria.kg)
+          <div className="space-y-2">
+            {stopsForTab.length === 0 ? (
+              <p className="text-[13px] text-[#8E8E93] text-center py-3">
+                Пока нет остановок для этого направления. Добавь ниже.
               </p>
-              {catalog && (
-                <span className="text-[10px] font-semibold text-[#32D74B] tabular-nums">
-                  {catalog.totalRoutes} маршр. · {catalog.liveVehiclesOnline} онлайн
-                </span>
-              )}
-            </div>
+            ) : (
+              stopsForTab.map((stop) => (
+                <div
+                  key={stop.id}
+                  className="rounded-2xl bg-[#1B1B1F] border border-white/[0.06] px-3.5 py-3 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-semibold text-white truncate">{stop.name}</p>
+                    <p className="text-[12px] text-[#8E8E93] tabular-nums">
+                      Пешком {stop.direction === 'TO_COLLEGE' ? stop.walkFromHomeMin : stop.walkFromCollegeMin} мин ·
+                      №{stop.routeNumbers.join(', ')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Удалить остановку ${stop.name}`}
+                    onClick={() => {
+                      haptics.medium();
+                      deleteStop.mutate(stop.id, {
+                        onSuccess: () => showToast('Остановка удалена'),
+                      });
+                    }}
+                    className="w-8 h-8 rounded-full bg-[#FF453A]/12 text-[#FF453A] flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="rounded-2xl bg-black/50 border border-white/[0.08] p-3.5 space-y-2.5">
+            <p className="text-[12px] font-semibold text-white">Добавить из каталога Бишкека</p>
 
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-[#5E5E64] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Поиск остановки или маршрута (напр. 10, ЦУМ)"
+                placeholder="Поиск остановки или номера (напр. 105, Улан)"
                 value={catalogQuery}
                 onChange={(e) => setCatalogQuery(e.target.value)}
                 className="w-full h-9 rounded-xl bg-[#1B1B1F] pl-8 pr-3 text-[12px] text-white placeholder:text-[#5E5E64]"
@@ -423,11 +587,9 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
                           walkFromHomeMin: newStopWalk,
                           walkFromCollegeMin: newStopWalk,
                           routeNumbers: catStop.routeNumbers,
-                          direction: newStopDir,
+                          direction: stopsDirTab,
                         },
-                        {
-                          onSuccess: () => showToast(`Добавлена «${catStop.name}»`),
-                        }
+                        { onSuccess: () => showToast(`Добавлена «${catStop.name}»`) }
                       );
                     }}
                     className="shrink-0 h-7 px-2.5 rounded-lg bg-[#F5A623]/15 text-[#F5A623] text-[11px] font-semibold cursor-pointer"
@@ -452,12 +614,12 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
               createStop.mutate(
                 {
                   name: newStopName.trim(),
-                  lat: 42.852,
-                  lng: 74.605,
+                  lat: stopsDirTab === 'TO_COLLEGE' ? snapshot.user.homeLat : snapshot.user.collegeLat,
+                  lng: stopsDirTab === 'TO_COLLEGE' ? snapshot.user.homeLng : snapshot.user.collegeLng,
                   walkFromHomeMin: newStopWalk,
                   walkFromCollegeMin: newStopWalk,
                   routeNumbers: routes,
-                  direction: newStopDir,
+                  direction: stopsDirTab,
                 },
                 {
                   onSuccess: () => {
@@ -469,38 +631,32 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
             }}
             className="rounded-2xl bg-black/50 border border-white/[0.08] p-3.5 space-y-2.5"
           >
-            <p className="text-[12px] font-semibold text-white">Добавить остановку</p>
+            <p className="text-[12px] font-semibold text-white">Своя остановка</p>
             <input
               type="text"
-              placeholder="Название (напр. Политех / Манаса)"
+              placeholder="Название остановки"
               value={newStopName}
               onChange={(e) => setNewStopName(e.target.value)}
               className="w-full h-10 rounded-xl bg-[#1B1B1F] px-3 text-[13px] text-white placeholder:text-[#5E5E64]"
             />
-            <div className="grid grid-cols-3 gap-2">
-              <select
-                value={newStopDir}
-                onChange={(e) => setNewStopDir(e.target.value as Direction)}
-                className="h-9 rounded-xl bg-[#1B1B1F] px-2 text-[12px] text-white"
-              >
-                <option value="TO_COLLEGE">В колледж</option>
-                <option value="TO_HOME">Домой</option>
-              </select>
-              <input
-                type="number"
-                min={1}
-                max={40}
-                value={newStopWalk}
-                onChange={(e) => setNewStopWalk(Number(e.target.value) || 5)}
-                className="h-9 rounded-xl bg-[#1B1B1F] px-2 text-center text-[12px] tabular-nums text-white"
-                placeholder="мин"
-              />
+            <div className="grid grid-cols-2 gap-2">
+              <label className="rounded-xl bg-[#1B1B1F] px-3 py-2 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-[#8E8E93]">Пешком (мин)</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={40}
+                  value={newStopWalk}
+                  onChange={(e) => setNewStopWalk(Number(e.target.value) || 5)}
+                  className="w-10 bg-transparent text-right text-[13px] font-semibold tabular-nums text-white"
+                />
+              </label>
               <input
                 type="text"
                 value={newStopRoutes}
                 onChange={(e) => setNewStopRoutes(e.target.value)}
-                className="h-9 rounded-xl bg-[#1B1B1F] px-2 text-[12px] text-white"
-                placeholder="38, 42"
+                className="h-9 rounded-xl bg-[#1B1B1F] px-3 text-[12px] text-white"
+                placeholder="Номера: 105, 6"
               />
             </div>
             <button
@@ -513,132 +669,18 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
         </div>
       </BottomSheet>
 
-      {/* Providers & Simulator Sheet */}
-      <BottomSheet
-        open={activeSheet === 'settings-providers'}
-        onClose={closeSheet}
-        title="Провайдеры и симулятор"
-        subtitle="Живые адаптеры Бишкека, резервный симулятор и выбор фазы дня"
-      >
-        <div className="space-y-4">
-          <div className="rounded-2xl bg-[#1B1B1F] border border-white/[0.06] divide-y divide-white/[0.06]">
-            {[
-              { label: 'Open-Meteo (Погода)', status: snapshot.providerHealth.weather },
-              { label: 'Менин Шаарым (Автобусы)', status: snapshot.providerHealth.transport },
-              { label: '2GIS (Пробки)', status: snapshot.providerHealth.traffic },
-            ].map((item) => (
-              <div key={item.label} className="px-3.5 py-3 flex items-center justify-between">
-                <span className="text-[13px] text-white">{item.label}</span>
-                <span
-                  className={`text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full ${
-                    item.status.source === 'live'
-                      ? 'bg-[#32D74B]/15 text-[#32D74B]'
-                      : item.status.source === 'cache'
-                        ? 'bg-white/[0.12] text-white'
-                        : 'bg-[#F5A623]/15 text-[#F5A623]'
-                  }`}
-                >
-                  {item.status.source}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <div>
-            <p className="text-[12px] text-[#8E8E93] mb-2">Режим источника</p>
-            <div className="grid grid-cols-2 gap-2">
-              {(['AUTO', 'SIMULATOR'] as ProviderMode[]).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => {
-                    haptics.select();
-                    updateSettings.mutate(
-                      { providerMode: mode },
-                      { onSuccess: () => showToast(`Режим: ${mode}`) }
-                    );
-                  }}
-                  className={`h-10 rounded-xl border text-[13px] font-semibold cursor-pointer ${
-                    snapshot.user.providerMode === mode
-                      ? 'bg-white text-black border-white'
-                      : 'bg-[#1B1B1F] text-white/85 border-white/[0.08]'
-                  }`}
-                >
-                  {mode === 'AUTO' ? 'AUTO (Live → Sim)' : 'SIMULATOR'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <p className="text-[12px] text-[#8E8E93] mb-2">Сценарий симулятора</p>
-            <div className="space-y-1.5">
-              {SCENARIOS.map((sc) => (
-                <button
-                  key={sc}
-                  type="button"
-                  onClick={() => {
-                    haptics.select();
-                    updateSettings.mutate(
-                      { simulatorScenario: sc },
-                      { onSuccess: () => showToast(scenarioLabel(sc)) }
-                    );
-                  }}
-                  className={`w-full px-3.5 py-2.5 rounded-xl border flex items-center justify-between text-[13px] font-medium cursor-pointer ${
-                    snapshot.user.simulatorScenario === sc
-                      ? 'bg-white/[0.1] border-[#F5A623]/50 text-white'
-                      : 'bg-[#1B1B1F] border-white/[0.06] text-white/85'
-                  }`}
-                >
-                  <span>{scenarioLabel(sc)}</span>
-                  {snapshot.user.simulatorScenario === sc && (
-                    <Check className="w-4 h-4 text-[#F5A623]" />
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <p className="text-[12px] text-[#8E8E93] mb-2">Принудительная фаза дня</p>
-            <div className="grid grid-cols-3 gap-2">
-              {PHASES.map((ph) => (
-                <button
-                  key={ph ?? 'auto'}
-                  type="button"
-                  onClick={() => {
-                    haptics.select();
-                    updateSettings.mutate(
-                      { phaseOverride: ph },
-                      { onSuccess: () => showToast(`Фаза: ${phaseLabel(ph)}`) }
-                    );
-                  }}
-                  className={`h-9 rounded-xl border text-[12px] font-medium cursor-pointer ${
-                    snapshot.user.phaseOverride === ph
-                      ? 'bg-[#F5A623] text-black border-[#F5A623]'
-                      : 'bg-[#1B1B1F] text-white/85 border-white/[0.08]'
-                  }`}
-                >
-                  {phaseLabel(ph)}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      </BottomSheet>
-
-      {/* Notifications & Auto-Alarm Sheet */}
+      {/* Notifications Sheet — clean everyday language */}
       <BottomSheet
         open={activeSheet === 'settings-notifications'}
         onClose={closeSheet}
-        title="Уведомления и авто-будильник"
-        subtitle="Расписание сообщений Telegram-бота и тег для MacroDroid / Shortcuts"
+        title="Напоминания в Telegram"
+        subtitle="Когда бот присылает будильник на завтра и предупреждает о выходе"
       >
         <div className="space-y-3">
           <label className="rounded-2xl bg-[#1B1B1F] border border-white/[0.06] p-3.5 flex items-center justify-between">
             <div>
-              <p className="text-[14px] font-semibold text-white">Вечерний чек-ин</p>
-              <p className="text-[11px] text-[#8E8E93]">Когда бот пришлёт расчёт на завтра</p>
+              <p className="text-[14px] font-semibold text-white">Вечернее напоминание</p>
+              <p className="text-[11px] text-[#8E8E93]">Время будильника на завтра</p>
             </div>
             <input
               type="time"
@@ -648,7 +690,7 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
                 if (nextVal && nextVal !== snapshot.user.eveningCheckinTime) {
                   updateSettings.mutate(
                     { eveningCheckinTime: nextVal },
-                    { onSuccess: () => showToast(`Чек-ин в ${nextVal}`) }
+                    { onSuccess: () => showToast(`Напоминание в ${nextVal}`) }
                   );
                 }
               }}
@@ -658,13 +700,13 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
 
           <div className="rounded-2xl bg-[#1B1B1F] border border-white/[0.06] p-3.5 flex items-center justify-between">
             <div>
-              <p className="text-[14px] font-semibold text-white">Старт утреннего трекера</p>
-              <p className="text-[11px] text-[#8E8E93]">За сколько минут до выхода</p>
+              <p className="text-[14px] font-semibold text-white">Утреннее предупреждение</p>
+              <p className="text-[11px] text-[#8E8E93]">За сколько минут до выхода написать</p>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                aria-label="Уменьшить время утреннего трекера"
+                aria-label="Уменьшить время предупреждения"
                 onClick={() =>
                   updateSettings.mutate({
                     morningLeadMin: Math.max(15, snapshot.user.morningLeadMin - 5),
@@ -679,7 +721,7 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
               </span>
               <button
                 type="button"
-                aria-label="Увеличить время утреннего трекера"
+                aria-label="Увеличить время предупреждения"
                 onClick={() =>
                   updateSettings.mutate({
                     morningLeadMin: Math.min(120, snapshot.user.morningLeadMin + 5),
@@ -691,6 +733,125 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
               </button>
             </div>
           </div>
+        </div>
+      </BottomSheet>
+
+      {/* Hidden Diagnostics & Test Mode Sheet */}
+      <BottomSheet
+        open={activeSheet === 'settings-providers'}
+        onClose={closeSheet}
+        title="Диагностика и тест-режим"
+        subtitle="Служебная проверка живых данных и сценариев"
+      >
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-[#1B1B1F] border border-white/[0.06] divide-y divide-white/[0.06]">
+            {[
+              { label: 'Погода (Open-Meteo)', status: snapshot.providerHealth.weather },
+              { label: 'Транспорт (GPS Бишкек)', status: snapshot.providerHealth.transport },
+              { label: 'Пробки (2GIS)', status: snapshot.providerHealth.traffic },
+            ].map((item) => (
+              <div key={item.label} className="px-3.5 py-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[13px] text-white truncate">{item.label}</p>
+                  {item.status.detail && (
+                    <p className="text-[11px] text-[#8E8E93] truncate">{item.status.detail}</p>
+                  )}
+                </div>
+                <span
+                  className={`shrink-0 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                    item.status.source !== 'simulator'
+                      ? 'bg-[#32D74B]/15 text-[#32D74B]'
+                      : 'bg-[#F5A623]/15 text-[#F5A623]'
+                  }`}
+                >
+                  {item.status.source !== 'simulator' ? 'LIVE' : 'SIM'}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div>
+            <p className="text-[12px] text-[#8E8E93] mb-2">Источник данных</p>
+            <div className="grid grid-cols-2 gap-2">
+              {(['AUTO', 'SIMULATOR'] as ProviderMode[]).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => {
+                    haptics.select();
+                    updateSettings.mutate(
+                      { providerMode: mode },
+                      { onSuccess: () => showToast(mode === 'AUTO' ? 'Живые данные' : 'Демо-режим') }
+                    );
+                  }}
+                  className={`h-10 rounded-xl border text-[13px] font-semibold cursor-pointer ${
+                    snapshot.user.providerMode === mode
+                      ? 'bg-white text-black border-white'
+                      : 'bg-[#1B1B1F] text-white/85 border-white/[0.08]'
+                  }`}
+                >
+                  {mode === 'AUTO' ? 'Живые данные' : 'Демо-режим'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="text-[12px] text-[#8E8E93] mb-2">Проверить экран для времени дня</p>
+            <div className="grid grid-cols-3 gap-2">
+              {PHASES.map((ph) => (
+                <button
+                  key={ph ?? 'auto'}
+                  type="button"
+                  onClick={() => {
+                    haptics.select();
+                    updateSettings.mutate(
+                      { phaseOverride: ph },
+                      { onSuccess: () => showToast(`Экран: ${phaseLabel(ph)}`) }
+                    );
+                  }}
+                  className={`h-9 rounded-xl border text-[12px] font-medium cursor-pointer ${
+                    snapshot.user.phaseOverride === ph
+                      ? 'bg-[#F5A623] text-black border-[#F5A623]'
+                      : 'bg-[#1B1B1F] text-white/85 border-white/[0.08]'
+                  }`}
+                >
+                  {phaseLabel(ph)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {snapshot.user.providerMode === 'SIMULATOR' && (
+            <div>
+              <p className="text-[12px] text-[#8E8E93] mb-2">Демо-сценарий</p>
+              <div className="space-y-1.5">
+                {SCENARIOS.map((sc) => (
+                  <button
+                    key={sc}
+                    type="button"
+                    onClick={() => {
+                      haptics.select();
+                      updateSettings.mutate(
+                        { simulatorScenario: sc },
+                        { onSuccess: () => showToast(scenarioLabel(sc)) }
+                      );
+                    }}
+                    className={`w-full px-3.5 py-2.5 rounded-xl border flex items-center justify-between text-[13px] font-medium cursor-pointer ${
+                      snapshot.user.simulatorScenario === sc
+                        ? 'bg-white/[0.1] border-[#F5A623]/50 text-white'
+                        : 'bg-[#1B1B1F] border-white/[0.06] text-white/85'
+                    }`}
+                  >
+                    <span>{scenarioLabel(sc)}</span>
+                    {snapshot.user.simulatorScenario === sc && (
+                      <Check className="w-4 h-4 text-[#F5A623]" />
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <button
             type="button"
@@ -698,20 +859,20 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
               haptics.light();
               updateSettings.mutate(
                 { autoAlarmTagEnabled: !snapshot.user.autoAlarmTagEnabled },
-                { onSuccess: () => showToast('Настройка тега ALARM сохранена') }
+                { onSuccess: () => showToast('Сохранено') }
               );
             }}
             className="w-full rounded-2xl bg-[#1B1B1F] border border-white/[0.06] p-3.5 flex items-center justify-between text-left cursor-pointer"
           >
             <div className="pr-3">
-              <p className="text-[14px] font-semibold text-white">Тег ALARM:HH:MM</p>
-              <p className="text-[11px] text-[#8E8E93]">
-                Добавлять строку для авто-будильника MacroDroid / iOS Shortcuts
-              </p>
+              <p className="text-[13px] font-semibold text-white">Тег ALARM:HH:MM</p>
+              <p className="text-[11px] text-[#8E8E93]">Для авто-будильника MacroDroid / Shortcuts</p>
             </div>
             <span
               className={`shrink-0 h-7 w-12 rounded-full p-1 transition-colors flex items-center ${
-                snapshot.user.autoAlarmTagEnabled ? 'bg-[#32D74B] justify-end' : 'bg-white/15 justify-start'
+                snapshot.user.autoAlarmTagEnabled
+                  ? 'bg-[#32D74B] justify-end'
+                  : 'bg-white/15 justify-start'
               }`}
             >
               <span className="w-5 h-5 rounded-full bg-white shadow" />

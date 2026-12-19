@@ -4,19 +4,19 @@ import {
   Bell,
   Bus,
   Check,
+  ChevronRight,
+  Clock,
   Cloud,
   CloudRain,
   CloudSnow,
   ExternalLink,
-  MapPin,
+  Map as MapIcon,
   Navigation,
-  Sparkles,
   Sun,
 } from 'lucide-react';
 import { useState } from 'react';
-import { BentoCard } from '../../components/ui/BentoCard';
-import { HeroCard } from '../../components/ui/HeroCard';
-import type { ProgressTone } from '../../components/ui/MicroProgress';
+import { HeadwayLogo } from '../../components/ui/HeadwayLogo';
+import { LiveTransitMap } from '../../components/ui/LiveTransitMap';
 import {
   useCreateReminder,
   useLockAlarm,
@@ -25,8 +25,8 @@ import {
   useToggleRoutine,
   useTripAction,
 } from '../../lib/api';
-import { crowdingBadge, trafficTrendLabel } from '../../lib/format';
-import { getTelegramUserDisplay, haptics, openExternalLink } from '../../lib/telegram';
+import { crowdingBadge, findNextClassDay, trafficTrendLabel } from '../../lib/format';
+import { haptics, openExternalLink } from '../../lib/telegram';
 import { useUiStore } from '../../store/ui-store';
 import { DashboardSheets } from './DashboardSheets';
 
@@ -35,8 +35,9 @@ interface DashboardViewProps {
   isFetching: boolean;
 }
 
-export function DashboardView({ snapshot, isFetching }: DashboardViewProps) {
+export function DashboardView({ snapshot }: DashboardViewProps) {
   const openSheet = useUiStore((s) => s.openSheet);
+  const setActiveTab = useUiStore((s) => s.setActiveTab);
   const showToast = useUiStore((s) => s.showToast);
   const directionOverride = useUiStore((s) => s.directionOverride);
   const setDirectionOverride = useUiStore((s) => s.setDirectionOverride);
@@ -52,127 +53,65 @@ export function DashboardView({ snapshot, isFetching }: DashboardViewProps) {
   const [showFeedbackPrompt, setShowFeedbackPrompt] = useState(false);
   const [selectedExitOffset, setSelectedExitOffset] = useState<number | null>(null);
 
-  const userDisplay = getTelegramUserDisplay(snapshot.user.firstName);
   const best = snapshot.bestOption;
   const plan = snapshot.wakeUpPlan;
-
-  const isLiveDataFlowing =
-    snapshot.user.providerMode !== 'SIMULATOR' &&
-    (snapshot.providerHealth.transport.source !== 'simulator' ||
-      snapshot.providerHealth.traffic.source !== 'simulator' ||
-      snapshot.providerHealth.weather.source !== 'simulator');
-
-  const isDepotHours =
-    snapshot.user.providerMode !== 'SIMULATOR' &&
-    Boolean(snapshot.providerHealth.transport.depotMode) &&
-    (snapshot.providerHealth.transport.liveVehicleCount ?? 0) === 0;
-
-  const heroLiveMode =
-    snapshot.user.providerMode === 'SIMULATOR'
-      ? 'SIM'
-      : isDepotHours
-        ? 'DEPOT'
-        : isLiveDataFlowing
-          ? 'LIVE'
-          : 'SIM';
-
   const currentDirection = directionOverride ?? snapshot.direction;
-  const toggleDirection = () => {
-    const next = currentDirection === 'TO_COLLEGE' ? 'TO_HOME' : 'TO_COLLEGE';
-    setDirectionOverride(next);
-    showToast(next === 'TO_COLLEGE' ? 'Направление: в колледж' : 'Направление: домой');
-  };
+  const trackedOnlineCount = (snapshot.liveVehicles ?? []).filter((v) => v.isTrackedRoute).length;
 
-  // Resolve Hero display copy and primary action based on current DayPhase.
   const activeExitSlot =
     snapshot.departureOptimizer.slots.find((s) => s.offsetMin === selectedExitOffset) ??
     snapshot.departureOptimizer.slots.find((s) => s.isRecommended) ??
     snapshot.departureOptimizer.slots[0];
 
-  let heroEyebrow = 'ВЫХОД ЧЕРЕЗ';
-  let heroMetric = best
-    ? best.liveLeaveInMin <= 0
-      ? 'Сейчас'
-      : `${Math.ceil(best.liveLeaveInMin)} мин`
-    : plan?.plannedLeaveTime ?? '--:--';
-  let heroSubCaption = plan ? `пара в ${plan.targetClassTime}` : '';
-  let heroPlusLabel = 'Задержался — сдвинуть выход';
-  let onHeroPlus = () => openSheet('delay');
+  const todayDow = new Date(snapshot.generatedAt).getDay();
+  const nextClass = findNextClassDay(snapshot.schedule, todayDow);
 
-  if (snapshot.phase === 'NIGHT_PREP') {
-    heroEyebrow = 'БУДИЛЬНИК НА ЗАВТРА';
-    heroMetric = plan?.alarmTime ?? '07:00';
-    heroSubCaption = plan ? `выход ${plan.plannedLeaveTime}` : '';
-    heroPlusLabel = 'Быстрая настройка фазы и сборов';
-    onHeroPlus = () => openSheet('simulator');
+  // Build plain-Russian primary headline and subtitle for each phase of the day.
+  let headline = 'Выходи сейчас';
+  let subtitle = 'Проверяем ближайшие автобусы';
+
+  if (snapshot.phase === 'MORNING_COUNTDOWN') {
+    if (best) {
+      headline =
+        best.liveLeaveInMin <= 0
+          ? 'Пора выходить'
+          : `Выходи через ${Math.ceil(best.liveLeaveInMin)} мин`;
+      subtitle = `Автобус №${best.routeNumber} от «${best.stopName}»${
+        plan ? ` · к паре в ${plan.targetClassTime}` : ''
+      }`;
+    } else if (plan) {
+      headline = `Выход в ${plan.plannedLeaveTime}`;
+      subtitle = `Первая пара в ${plan.targetClassTime} · пешком ${plan.adjustedWalkMin} мин`;
+    }
+  } else if (snapshot.phase === 'NIGHT_PREP') {
+    headline = plan ? `Будильник на ${plan.alarmTime}` : 'Завтра пар нет';
+    subtitle = plan
+      ? `Выход из дома в ${plan.plannedLeaveTime} · первая пара в ${plan.targetClassTime}`
+      : 'Можно выспаться — автопилот на паузе';
   } else if (snapshot.phase === 'ON_THE_WAY') {
-    heroEyebrow = best ? `В ПУТИ · АВТОБУС №${best.routeNumber}` : 'АКТИВНАЯ ПОЕЗДКА';
-    heroMetric = best ? `~${best.predictedArrivalTime}` : '--:--';
-    heroSubCaption = best ? `${Math.round(best.doorToDoorMin)} мин до двери` : '';
-    heroPlusLabel = 'План Б или задержка';
-    onHeroPlus = () => openSheet('delay');
+    headline = best ? `Приедешь к ${best.predictedArrivalTime}` : 'Ты в пути';
+    subtitle = best
+      ? `Автобус №${best.routeNumber} · осталось ~${Math.round(best.doorToDoorMin)} мин`
+      : 'Хорошей дороги';
   } else if (snapshot.phase === 'AT_COLLEGE_EXIT') {
-    heroEyebrow = 'ЛУЧШИЙ ВЫХОД ДОМОЙ';
-    heroMetric = activeExitSlot?.departureTime ?? snapshot.departureOptimizer.recommendedDepartureTime;
-    heroSubCaption =
-      activeExitSlot && activeExitSlot.minutesSavedVsNow > 0
-        ? `-${activeExitSlot.minutesSavedVsNow}м в дороге`
-        : `дома ~${activeExitSlot?.arrivalHomeTime ?? ''}`;
-    heroPlusLabel = 'Напомнить в Telegram';
-    onHeroPlus = () => {
-      if (!activeExitSlot) return;
-      createReminder.mutate(
-        {
-          kind: 'EXIT_SLOT',
-          scheduledFor: activeExitSlot.departureIso,
-          message: `● Пора выходить домой (${activeExitSlot.departureTime}). Прибытие ~${activeExitSlot.arrivalHomeTime}.`,
-        },
-        {
-          onSuccess: () => {
-            haptics.success();
-            showToast(`Напоминание на ${activeExitSlot.departureTime} создано`);
-          },
-        }
-      );
-    };
+    const dep = activeExitSlot?.departureTime ?? snapshot.departureOptimizer.recommendedDepartureTime;
+    const saved = activeExitSlot?.minutesSavedVsNow ?? snapshot.departureOptimizer.minutesSaved;
+    headline = `Выезжай в ${dep}`;
+    subtitle =
+      saved > 0
+        ? `Сэкономишь ${saved} мин в пробке · дома ~${activeExitSlot?.arrivalHomeTime ?? ''}`
+        : `Дома примерно к ${activeExitSlot?.arrivalHomeTime ?? ''}`;
   } else if (snapshot.phase === 'DAY_OFF') {
-    heroEyebrow = oneOffTargetArrival ? `РАЗОВАЯ ПОЕЗДКА К ${oneOffTargetArrival}` : 'ВЫХОДНОЙ ДЕНЬ';
-    heroMetric = oneOffTargetArrival && plan ? plan.plannedLeaveTime : 'Пар нет';
-    heroSubCaption = oneOffTargetArrival ? 'время выхода' : 'автопилот на паузе';
-    heroPlusLabel = 'Запланировать разовую поездку';
-    onHeroPlus = () => openSheet('oneoff');
+    headline = oneOffTargetArrival && plan ? `Выход в ${plan.plannedLeaveTime}` : 'Сегодня пар нет';
+    subtitle = oneOffTargetArrival
+      ? `Чтобы успеть к ${oneOffTargetArrival}`
+      : nextClass
+        ? `Ближайшая учёба: ${nextClass.dayName}, ${nextClass.firstClassTime}`
+        : 'Настрой расписание в профиле';
   }
 
-  // Compute Bento Card 1 (Bus)
   const busCrowd = best ? crowdingBadge(best.crowdingLevel) : null;
-  const busProgress = best ? Math.max(12, 100 - best.crowdingScore) : 15;
-  const busTone: ProgressTone =
-    best?.crowdingLevel === 'FREE'
-      ? 'free'
-      : best?.crowdingLevel === 'PACKED'
-        ? 'alert'
-        : 'amber';
-
-  // Compute Bento Card 2 (Stop)
-  const topStop = snapshot.rankedStops[0];
-  const stopWalkMin = best?.adjustedWalkMin ?? topStop?.adjustedWalkMin ?? 5;
-  const stopMarginMin = best ? Math.round(best.liveLeaveInMin) : 0;
-  const stopProgress = best
-    ? Math.min(100, Math.max(15, 100 - Math.max(0, best.liveLeaveInMin) * 6))
-    : 45;
-
-  // Compute Bento Card 3 (Traffic)
-  const trafficProgress = snapshot.traffic.index * 10;
-  const trafficTone: ProgressTone =
-    snapshot.traffic.index >= 8 ? 'alert' : snapshot.traffic.index <= 4 ? 'free' : 'amber';
-
-  // Compute Bento Card 4 (Weather & Buffer)
   const weatherBuffer = plan?.weatherBufferMin ?? (snapshot.weather.isSnowOrIce ? 13 : 0);
-  const weatherProgress = snapshot.weather.isSnowOrIce
-    ? 86
-    : snapshot.weather.precipitationMm > 0.2
-      ? 60
-      : 22;
   const WeatherIcon = snapshot.weather.isSnowOrIce
     ? CloudSnow
     : snapshot.weather.precipitationMm > 0.2
@@ -189,341 +128,468 @@ export function DashboardView({ snapshot, isFetching }: DashboardViewProps) {
       {
         onSuccess: () => {
           setShowFeedbackPrompt(false);
-          showToast('Калибровка обновлена');
+          showToast('Спасибо, учту на будущее');
         },
       }
     );
   };
 
   return (
-    <div className="space-y-3">
-      <HeroCard
-        liveMode={heroLiveMode}
-        onStatusClick={() => openSheet('simulator')}
-        onQuickToggle={toggleDirection}
-        isRefreshing={isFetching}
-        avatarUrl={userDisplay.photoUrl}
-        initials={userDisplay.initials}
-        eyebrow={heroEyebrow}
-        primaryMetric={heroMetric}
-        subCaption={heroSubCaption}
-        onPlusClick={onHeroPlus}
-        plusAriaLabel={heroPlusLabel}
-        weatherCondition={snapshot.weather.condition}
-        directionLabel={currentDirection === 'TO_COLLEGE' ? 'В колледж' : 'Домой'}
-      />
+    <div className="space-y-3.5">
+      {/* Clean Top Bar: Brand + Clear Direction Switcher */}
+      <header className="flex items-center justify-between gap-2 px-0.5 pt-0.5">
+        <div className="flex items-center gap-2">
+          <HeadwayLogo variant="mark" size={22} />
+          <span className="text-[19px] font-bold tracking-[-0.02em] text-white">Headway</span>
+        </div>
 
-      {/* Phase-specific quick control strip */}
-      {snapshot.phase === 'NIGHT_PREP' && (
-        <div className="space-y-2.5">
-          <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5">
-            {snapshot.routineModules.map((mod) => (
+        <div className="rounded-full bg-[#121214] border border-white/[0.08] p-0.5 flex items-center">
+          {(
+            [
+              { id: 'TO_COLLEGE', label: 'В колледж' },
+              { id: 'TO_HOME', label: 'Домой' },
+            ] as const
+          ).map((item) => {
+            const active = currentDirection === item.id;
+            return (
               <button
-                key={mod.id}
+                key={item.id}
                 type="button"
                 onClick={() => {
-                  haptics.light();
-                  toggleRoutine.mutate({ moduleId: mod.id, isEnabled: !mod.isEnabled });
+                  if (active) return;
+                  haptics.select();
+                  setDirectionOverride(item.id);
                 }}
-                className={`shrink-0 h-9 px-3.5 rounded-full text-[13px] font-medium border transition-colors active:scale-95 cursor-pointer flex items-center gap-1.5 ${
-                  mod.isEnabled
-                    ? 'bg-white text-black border-white'
-                    : 'bg-[#121214] text-[#C8CBD1] border-white/[0.08] hover:bg-[#19191D]'
+                className={`h-8 px-3 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
+                  active ? 'bg-white text-black' : 'text-[#8E8E93] hover:text-white'
                 }`}
               >
-                <span>{mod.title}</span>
-                {mod.durationMin > 0 && (
-                  <span
-                    className={`tabular-nums text-[12px] ${
-                      mod.isEnabled ? 'text-black/70' : 'text-[#F5A623]'
-                    }`}
-                  >
-                    +{mod.durationMin}м
-                  </span>
-                )}
+                {item.label}
               </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            disabled={lockAlarm.isPending}
-            onClick={() => {
-              haptics.medium();
-              lockAlarm.mutate(undefined, {
-                onSuccess: (res) => {
-                  haptics.success();
-                  showToast(
-                    res.alarmLocked
-                      ? res.automationTag
-                        ? `Будильник зафиксирован · ${res.automationTag}`
-                        : `Будильник зафиксирован на ${res.alarmTime ?? ''}`
-                      : 'Фиксация будильника снята'
-                  );
-                },
-              });
-            }}
-            className={`w-full h-11 rounded-[18px] border text-[13px] font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.98] cursor-pointer ${
-              snapshot.alarmLocked
-                ? 'bg-[#32D74B]/14 border-[#32D74B]/35 text-[#32D74B]'
-                : 'bg-[#121214] border-white/[0.08] text-white hover:bg-[#19191D]'
-            }`}
-          >
-            {snapshot.alarmLocked ? (
-              <>
-                <Check className="w-4 h-4" />
-                Будильник зафиксирован · {plan?.alarmTime ?? ''}
-              </>
-            ) : (
-              <>
-                <Bell className="w-4 h-4 text-[#F5A623]" />
-                Зафиксировать будильник
-              </>
-            )}
-          </button>
+            );
+          })}
         </div>
-      )}
+      </header>
 
-      {snapshot.phase === 'MORNING_COUNTDOWN' && (
-        <div className="rounded-[22px] bg-[#121214] border border-white/[0.06] p-3.5 space-y-3">
-          <p className="text-[13px] leading-snug text-white/90">
-            {best
-              ? `Выходи через ${Math.max(0, Math.ceil(best.liveLeaveInMin))} мин → ост. ${best.stopName} → №${best.routeNumber}${
-                  best.crowdingLevel === 'FREE' ? ' (идёт вторым, будет свободным)' : ''
-                }`
-              : 'Ожидаем ближайшие рейсы по остановкам.'}
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                haptics.medium();
-                tripAction.mutate(
-                  { action: 'START' },
-                  { onSuccess: () => showToast('Режим «В пути» включён') }
-                );
-              }}
-              className="flex-1 h-10 rounded-full bg-white text-black text-[13px] font-semibold active:scale-[0.97] transition-transform cursor-pointer"
-            >
-              Я вышел
-            </button>
-            {[5, 10, 15].map((min) => (
-              <button
-                key={min}
-                type="button"
-                onClick={() => {
-                  haptics.light();
-                  shiftDelay.mutate(min, {
-                    onSuccess: () => showToast(`Сдвиг +${min} мин`),
-                  });
-                }}
-                className={`h-10 px-3 rounded-full border text-[12px] font-semibold tabular-nums transition-colors cursor-pointer ${
-                  snapshot.delayOffsetMin === min
-                    ? 'bg-[#F5A623] text-black border-[#F5A623]'
-                    : 'bg-[#1B1B1F] text-white/85 border-white/[0.08]'
-                }`}
-              >
-                +{min}м
-              </button>
-            ))}
-          </div>
+      {/* Primary Decision Card — one clear answer and obvious next actions */}
+      <section
+        className="rounded-[26px] border border-white/[0.09] p-5 space-y-4"
+        style={{
+          background:
+            'linear-gradient(155deg, #1E2026 0%, #141519 52%, #0E0F12 100%)',
+        }}
+        aria-label="Главное решение на сейчас"
+      >
+        <div className="space-y-1.5">
+          <h1 className="text-[32px] leading-[1.08] font-bold tracking-[-0.03em] text-white tabular-nums">
+            {headline}
+          </h1>
+          <p className="text-[14px] leading-snug text-[#B4B6BD]">{subtitle}</p>
         </div>
-      )}
 
-      {snapshot.phase === 'ON_THE_WAY' && (
-        <div className="rounded-[22px] bg-[#121214] border border-white/[0.08] p-4 space-y-3">
-          {best && (
-            <div className="grid grid-cols-4 gap-1.5 text-center">
-              {[
-                { label: 'Пешком', val: `${best.adjustedWalkMin}м` },
-                { label: `№${best.routeNumber}`, val: `${Math.round(best.etaMinutes)}м` },
-                { label: 'В пути', val: `${best.rideMin}м` },
-                { label: 'Аудитория', val: `${best.campusWalkMin}м` },
-              ].map((step) => (
-                <div
-                  key={step.label}
-                  className="rounded-xl bg-black/45 border border-white/[0.05] py-2 px-1"
-                >
-                  <p className="text-[10px] text-[#8E8E93] truncate">{step.label}</p>
-                  <p className="text-[14px] font-bold tabular-nums text-white mt-0.5">{step.val}</p>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {!showFeedbackPrompt ? (
+        {/* Phase-specific human actions */}
+        {snapshot.phase === 'MORNING_COUNTDOWN' && (
+          <div className="space-y-2.5">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
                   haptics.medium();
                   tripAction.mutate(
-                    { action: 'SKIP_BUS', vehicleKey: best?.vehicleKey },
-                    { onSuccess: () => showToast('План Б: показан следующий рейс') }
+                    { action: 'START' },
+                    { onSuccess: () => showToast('Хорошей дороги') }
                   );
                 }}
-                className="flex-1 h-10 rounded-full bg-[#1C1C20] border border-white/[0.08] text-white text-[12px] font-semibold active:scale-95 cursor-pointer"
+                className="flex-1 h-11 rounded-2xl bg-white text-black text-[14px] font-semibold active:scale-[0.98] transition-transform cursor-pointer"
               >
-                Пропустил / Битком
+                Я вышел
               </button>
               <button
                 type="button"
                 onClick={() => {
                   haptics.light();
-                  openExternalLink(snapshot.yandexGoUrl);
+                  openSheet('delay');
                 }}
-                className="h-10 px-3.5 rounded-full bg-[#1C1C20] border border-white/[0.08] text-[#F5A623] text-[12px] font-semibold inline-flex items-center gap-1 active:scale-95 cursor-pointer"
+                className="h-11 px-4 rounded-2xl bg-white/[0.08] border border-white/[0.08] text-white text-[13px] font-semibold active:scale-[0.98] transition-transform cursor-pointer"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
-                Такси
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  haptics.success();
-                  setShowFeedbackPrompt(true);
-                  tripAction.mutate({ action: 'ARRIVE' });
-                }}
-                className="h-10 px-4 rounded-full bg-white text-black text-[12px] font-semibold active:scale-95 cursor-pointer"
-              >
-                Я на месте
+                {snapshot.delayOffsetMin > 0 ? `+${snapshot.delayOffsetMin} мин` : 'Опаздываю'}
               </button>
             </div>
-          ) : (
-            <div className="space-y-2 pt-1">
-              <p className="text-[13px] font-medium text-white">Как доехал? Оцени салон:</p>
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { level: 'FREE', label: 'Свободно', cls: 'text-[#32D74B] border-[#32D74B]/30' },
-                    { level: 'MODERATE', label: 'Норм', cls: 'text-[#F5A623] border-[#F5A623]/30' },
-                    { level: 'PACKED', label: 'Битком', cls: 'text-[#FF453A] border-[#FF453A]/30' },
-                  ] as const
-                ).map((item) => (
+            {snapshot.delayOffsetMin > 0 && (
+              <div className="flex items-center justify-between text-[12px] text-[#F5A623] px-0.5">
+                <span>Учтён сдвиг +{snapshot.delayOffsetMin} мин</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.light();
+                    shiftDelay.mutate(0);
+                  }}
+                  className="underline cursor-pointer"
+                >
+                  Сбросить
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {snapshot.phase === 'NIGHT_PREP' && (
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <p className="text-[12px] text-[#8E8E93]">Что сделаешь утром?</p>
+              <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5">
+                {snapshot.routineModules.map((mod) => (
                   <button
-                    key={item.level}
+                    key={mod.id}
                     type="button"
-                    onClick={() => handleFeedback(item.level)}
-                    className={`h-10 rounded-xl bg-[#1B1B1F] border text-[13px] font-semibold active:scale-95 cursor-pointer ${item.cls}`}
+                    onClick={() => {
+                      haptics.light();
+                      toggleRoutine.mutate({ moduleId: mod.id, isEnabled: !mod.isEnabled });
+                    }}
+                    className={`shrink-0 h-9 px-3.5 rounded-full text-[13px] font-medium border transition-colors active:scale-95 cursor-pointer flex items-center gap-1.5 ${
+                      mod.isEnabled
+                        ? 'bg-white text-black border-white'
+                        : 'bg-black/40 text-[#C8CBD1] border-white/[0.10]'
+                    }`}
                   >
-                    {item.label}
+                    <span>{mod.title}</span>
+                    {mod.durationMin > 0 && (
+                      <span
+                        className={`tabular-nums text-[12px] ${
+                          mod.isEnabled ? 'text-black/65' : 'text-[#F5A623]'
+                        }`}
+                      >
+                        +{mod.durationMin}м
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
             </div>
-          )}
-        </div>
-      )}
 
-      {snapshot.phase === 'AT_COLLEGE_EXIT' && (
-        <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5">
-          {[0, 30, 45, 60].map((offset) => {
-            const isSelected =
-              selectedExitOffset !== null
-                ? selectedExitOffset === offset
-                : snapshot.departureOptimizer.recommendedOffsetMin === offset;
-            return (
+            {plan && (
               <button
-                key={offset}
                 type="button"
+                disabled={lockAlarm.isPending}
                 onClick={() => {
-                  haptics.select();
-                  setSelectedExitOffset(offset);
+                  haptics.medium();
+                  lockAlarm.mutate(undefined, {
+                    onSuccess: (res) => {
+                      haptics.success();
+                      showToast(
+                        res.alarmLocked
+                          ? `Будильник на ${res.alarmTime ?? ''} сохранён`
+                          : 'Фиксация снята'
+                      );
+                    },
+                  });
                 }}
-                className={`shrink-0 h-9 px-3.5 rounded-full text-[13px] font-medium border transition-colors active:scale-95 cursor-pointer ${
-                  isSelected
-                    ? 'bg-white text-black border-white'
-                    : 'bg-[#121214] text-[#C8CBD1] border-white/[0.08]'
+                className={`w-full h-11 rounded-2xl text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.98] cursor-pointer ${
+                  snapshot.alarmLocked
+                    ? 'bg-[#32D74B]/16 border border-[#32D74B]/35 text-[#32D74B]'
+                    : 'bg-white text-black'
                 }`}
               >
-                {offset === 0 ? 'Уехать сразу' : `Подождать +${offset}м`}
+                {snapshot.alarmLocked ? (
+                  <>
+                    <Check className="w-4 h-4" />
+                    Будильник на {plan.alarmTime} подтверждён
+                  </>
+                ) : (
+                  <>
+                    <Bell className="w-4 h-4" />
+                    Подтвердить будильник на {plan.alarmTime}
+                  </>
+                )}
               </button>
-            );
-          })}
-        </div>
-      )}
+            )}
+          </div>
+        )}
 
-      {snapshot.phase === 'DAY_OFF' && (
+        {snapshot.phase === 'ON_THE_WAY' && (
+          <div className="space-y-3">
+            {!showFeedbackPrompt ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.success();
+                    setShowFeedbackPrompt(true);
+                    tripAction.mutate({ action: 'ARRIVE' });
+                  }}
+                  className="flex-1 h-11 rounded-2xl bg-white text-black text-[14px] font-semibold active:scale-[0.98] cursor-pointer"
+                >
+                  Я на месте
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.medium();
+                    tripAction.mutate(
+                      { action: 'SKIP_BUS', vehicleKey: best?.vehicleKey },
+                      { onSuccess: () => showToast('Показан следующий автобус') }
+                    );
+                  }}
+                  className="h-11 px-3.5 rounded-2xl bg-white/[0.08] border border-white/[0.08] text-white text-[13px] font-medium active:scale-[0.98] cursor-pointer"
+                >
+                  Другой рейс
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.light();
+                    openExternalLink(snapshot.yandexGoUrl);
+                  }}
+                  className="h-11 px-3.5 rounded-2xl bg-white/[0.08] border border-white/[0.08] text-[#F5A623] text-[13px] font-semibold inline-flex items-center gap-1 active:scale-[0.98] cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Такси
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-[13px] font-medium text-white">Насколько свободно было в автобусе?</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { level: 'FREE', label: 'Свободно', cls: 'text-[#32D74B] border-[#32D74B]/30' },
+                      { level: 'MODERATE', label: 'Средне', cls: 'text-[#F5A623] border-[#F5A623]/30' },
+                      { level: 'PACKED', label: 'Тесно', cls: 'text-[#FF453A] border-[#FF453A]/30' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.level}
+                      type="button"
+                      onClick={() => handleFeedback(item.level)}
+                      className={`h-10 rounded-xl bg-black/50 border text-[13px] font-semibold active:scale-95 cursor-pointer ${item.cls}`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {snapshot.phase === 'AT_COLLEGE_EXIT' && (
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-0.5">
+              {[0, 30, 45, 60].map((offset) => {
+                const isSelected =
+                  selectedExitOffset !== null
+                    ? selectedExitOffset === offset
+                    : snapshot.departureOptimizer.recommendedOffsetMin === offset;
+                return (
+                  <button
+                    key={offset}
+                    type="button"
+                    onClick={() => {
+                      haptics.select();
+                      setSelectedExitOffset(offset);
+                    }}
+                    className={`shrink-0 h-9 px-3.5 rounded-full text-[13px] font-medium border transition-colors active:scale-95 cursor-pointer ${
+                      isSelected
+                        ? 'bg-white text-black border-white'
+                        : 'bg-black/40 text-[#C8CBD1] border-white/[0.10]'
+                    }`}
+                  >
+                    {offset === 0 ? 'Сейчас' : `Через ${offset} мин`}
+                  </button>
+                );
+              })}
+            </div>
+            {activeExitSlot && (
+              <button
+                type="button"
+                onClick={() => {
+                  haptics.medium();
+                  createReminder.mutate(
+                    {
+                      kind: 'EXIT_SLOT',
+                      scheduledFor: activeExitSlot.departureIso,
+                      message: `Пора выходить домой (${activeExitSlot.departureTime}). Будешь дома примерно к ${activeExitSlot.arrivalHomeTime}.`,
+                    },
+                    {
+                      onSuccess: () => {
+                        haptics.success();
+                        showToast(`Напомню в ${activeExitSlot.departureTime}`);
+                      },
+                    }
+                  );
+                }}
+                className="w-full h-11 rounded-2xl bg-[#F5A623] text-black text-[14px] font-semibold flex items-center justify-center gap-2 active:scale-[0.98] cursor-pointer"
+              >
+                <Bell className="w-4 h-4" />
+                Напомнить в {activeExitSlot.departureTime}
+              </button>
+            )}
+          </div>
+        )}
+
+        {snapshot.phase === 'DAY_OFF' && (
+          <button
+            type="button"
+            onClick={() => {
+              haptics.light();
+              openSheet('oneoff');
+            }}
+            className="w-full h-11 rounded-2xl bg-white text-black text-[14px] font-semibold flex items-center justify-center gap-2 active:scale-[0.98] cursor-pointer"
+          >
+            <Navigation className="w-4 h-4" />
+            {oneOffTargetArrival
+              ? `Изменить время прибытия (${oneOffTargetArrival})`
+              : 'Рассчитать разовую поездку'}
+          </button>
+        )}
+      </section>
+
+      {/* Interactive Live Bishkek Map Preview — tap anywhere to open full map */}
+      <button
+        type="button"
+        onClick={() => {
+          haptics.light();
+          setActiveTab('radar');
+        }}
+        className="relative w-full h-[176px] rounded-[24px] overflow-hidden border border-white/[0.08] block text-left active:scale-[0.99] transition-transform cursor-pointer"
+        aria-label="Открыть живую карту автобусов"
+      >
+        <LiveTransitMap snapshot={snapshot} compact />
+
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
+
+        <div className="pointer-events-none absolute bottom-3 inset-x-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="h-2 w-2 rounded-full bg-[#32D74B] shrink-0" />
+            <span className="text-[13px] font-semibold text-white truncate">
+              {trackedOnlineCount > 0
+                ? `${trackedOnlineCount} автобусов на линии`
+                : 'Карта маршрута Бишкек'}
+            </span>
+          </div>
+          <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-white/14 backdrop-blur-md px-3 py-1 text-[12px] font-semibold text-white">
+            <MapIcon className="w-3.5 h-3.5 text-[#F5A623]" />
+            Карта
+          </span>
+        </div>
+      </button>
+
+      {/* Clean 3-Row Journey Breakdown — zero truncation, zero jargon */}
+      <section
+        className="rounded-[24px] bg-[#121214] border border-white/[0.07] divide-y divide-white/[0.06] overflow-hidden"
+        aria-label="Детали поездки"
+      >
+        {/* Row 1: Best Bus & Stop */}
         <button
           type="button"
           onClick={() => {
             haptics.light();
-            openSheet('oneoff');
+            openSheet('bus');
           }}
-          className="w-full h-11 rounded-[18px] bg-[#121214] border border-white/[0.08] text-white text-[13px] font-semibold flex items-center justify-center gap-2 active:scale-[0.98] cursor-pointer"
+          className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#19191D] active:bg-[#1E1E23] transition-colors cursor-pointer"
         >
-          <Navigation className="w-4 h-4 text-[#F5A623]" />
-          {oneOffTargetArrival
-            ? `Изменить время разовой поездки (${oneOffTargetArrival})`
-            : 'Разовая поездка — выбрать время прибытия'}
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-[#F5A623]/14 text-[#F5A623] flex items-center justify-center shrink-0">
+              <Bus className="w-5 h-5" strokeWidth={1.8} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[15px] font-semibold text-white truncate">
+                {best ? `Автобус №${best.routeNumber}` : 'Ожидание рейсов'}
+              </p>
+              <p className="text-[12px] text-[#8E8E93] truncate">
+                {best
+                  ? `${best.stopName} · ${best.adjustedWalkMin} мин пешком`
+                  : 'Нажми, чтобы посмотреть остановки'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="text-right">
+              <p className="text-[14px] font-bold tabular-nums text-white">
+                {best ? `через ${Math.round(best.etaMinutes)}м` : '—'}
+              </p>
+              {busCrowd && (
+                <p
+                  className={`text-[11px] font-medium ${
+                    best?.crowdingLevel === 'FREE'
+                      ? 'text-[#32D74B]'
+                      : best?.crowdingLevel === 'PACKED'
+                        ? 'text-[#FF453A]'
+                        : 'text-[#F5A623]'
+                  }`}
+                >
+                  {busCrowd.label}
+                </p>
+              )}
+            </div>
+            <ChevronRight className="w-4 h-4 text-[#5E5E64]" />
+          </div>
         </button>
-      )}
 
-      {/* 2x2 Bento Grid matching reference proportions & amber micro-progress bars */}
-      <section className="grid grid-cols-2 gap-3" aria-label="Ключевые показатели поездки">
-        <BentoCard
-          delayIndex={0}
-          icon={<Bus className="w-7 h-7" strokeWidth={1.65} />}
-          badge={busCrowd?.label ?? 'LIVE'}
-          badgeClassName={busCrowd?.colorClass ?? 'bg-white/[0.12] text-white'}
-          title="Лучший автобус на посадку"
-          primaryStat={best ? `№${best.routeNumber}` : '—'}
-          secondaryStat={best ? `через ${Math.round(best.etaMinutes)}м` : 'ждём'}
-          progress={busProgress}
-          progressTone={busTone}
-          onClick={() => openSheet('bus')}
-        />
+        {/* Row 2: Road & Traffic */}
+        <button
+          type="button"
+          onClick={() => {
+            haptics.light();
+            openSheet('traffic');
+          }}
+          className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#19191D] active:bg-[#1E1E23] transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-white/[0.07] text-white flex items-center justify-center shrink-0">
+              <Activity className="w-5 h-5" strokeWidth={1.8} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[15px] font-semibold text-white truncate">
+                Дорога ~{snapshot.traffic.forecastRideMin} мин
+              </p>
+              <p className="text-[12px] text-[#8E8E93] truncate">
+                Пробки {snapshot.traffic.index} из 10, {trafficTrendLabel(snapshot.traffic.trend)}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-[14px] font-semibold tabular-nums text-[#F5A623]">
+              {best ? `к ${best.predictedArrivalTime}` : `${snapshot.traffic.index}/10`}
+            </span>
+            <ChevronRight className="w-4 h-4 text-[#5E5E64]" />
+          </div>
+        </button>
 
-        <BentoCard
-          delayIndex={1}
-          icon={<MapPin className="w-7 h-7" strokeWidth={1.65} />}
-          badge="#1"
-          title={best?.stopName ?? topStop?.stop.name ?? 'Остановка'}
-          primaryStat={`${stopWalkMin} мин`}
-          secondaryStat={stopMarginMin >= 0 ? `+${stopMarginMin}м запас` : 'ускорься'}
-          secondaryClassName={stopMarginMin < 0 ? 'text-[#FF453A]' : 'text-[#F5A623]'}
-          progress={stopProgress}
-          progressTone={stopMarginMin < 0 ? 'alert' : 'amber'}
-          onClick={() => openSheet('stops')}
-        />
-
-        <BentoCard
-          delayIndex={2}
-          icon={<Activity className="w-7 h-7" strokeWidth={1.65} />}
-          badge={snapshot.traffic.index >= 8 ? 'ПИК' : '2GIS'}
-          badgeClassName={
-            snapshot.traffic.index >= 8
-              ? 'bg-[#FF453A]/15 text-[#FF453A]'
-              : 'bg-white/[0.12] text-white'
-          }
-          title={`Пробки · ${trafficTrendLabel(snapshot.traffic.trend)}`}
-          primaryStat={`${snapshot.traffic.index}/10`}
-          secondaryStat={`${snapshot.traffic.forecastRideMin} мин`}
-          progress={trafficProgress}
-          progressTone={trafficTone}
-          onClick={() => openSheet('traffic')}
-        />
-
-        <BentoCard
-          delayIndex={3}
-          icon={<WeatherIcon className="w-7 h-7" strokeWidth={1.65} />}
-          badge={snapshot.weather.source !== 'simulator' ? 'LIVE' : 'SIM'}
-          title={`Погода · ${snapshot.weather.descriptionRu}`}
-          primaryStat={`${snapshot.weather.tempC > 0 ? '+' : ''}${snapshot.weather.tempC}°C`}
-          secondaryStat={weatherBuffer > 0 ? `+${weatherBuffer} мин` : 'без буфера'}
-          progress={weatherProgress}
-          progressTone={weatherBuffer >= 10 ? 'alert' : 'amber'}
-          onClick={() => openSheet('budget')}
-        />
+        {/* Row 3: Weather & Time Budget */}
+        <button
+          type="button"
+          onClick={() => {
+            haptics.light();
+            openSheet('budget');
+          }}
+          className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#19191D] active:bg-[#1E1E23] transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-white/[0.07] text-white flex items-center justify-center shrink-0">
+              <WeatherIcon className="w-5 h-5" strokeWidth={1.8} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[15px] font-semibold text-white truncate">
+                {snapshot.weather.tempC > 0 ? `+${snapshot.weather.tempC}` : snapshot.weather.tempC}°C,{' '}
+                {snapshot.weather.descriptionRu.toLowerCase()}
+              </p>
+              <p className="text-[12px] text-[#8E8E93] truncate">
+                {weatherBuffer > 0
+                  ? `Учтён запас +${weatherBuffer} мин на погоду`
+                  : 'Погода без задержек'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[12px] font-medium text-[#8E8E93] inline-flex items-center gap-1">
+              <Clock className="w-3.5 h-3.5" />
+              Расчёт
+            </span>
+            <ChevronRight className="w-4 h-4 text-[#5E5E64]" />
+          </div>
+        </button>
       </section>
-
-      {/* Smart Reason Card explaining the winner vs runner-up */}
-      {best && (
-        <div className="rounded-[22px] bg-[#121214] border border-white/[0.06] px-4 py-3.5 flex items-start gap-3">
-          <Sparkles className="w-[18px] h-[18px] text-[#F5A623] shrink-0 mt-0.5" strokeWidth={1.8} />
-          <p className="text-[13px] leading-[1.4] text-[#D1D1D6]">{best.reasonText}</p>
-        </div>
-      )}
 
       <DashboardSheets snapshot={snapshot} />
     </div>
