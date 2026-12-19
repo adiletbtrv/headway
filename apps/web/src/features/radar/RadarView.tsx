@@ -70,15 +70,15 @@ export function RadarView({ snapshot }: RadarViewProps) {
     <div className="space-y-3.5">
       {/* Header + Direction Switcher */}
       <header className="flex items-center justify-between gap-2 px-0.5">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-[20px] font-bold tracking-[-0.02em] text-white">Карта</h1>
-          <p className="text-[12px] text-[#8E8E93] tabular-nums">
-            На карте: {pluralRu(visibleCount, 'автобус', 'автобуса', 'автобусов')}
-            {showingFallbackAll ? ' (весь город)' : ''} · {snapshot.bishkekTime}
+          <p className="text-[12px] text-[#8E8E93] tabular-nums truncate">
+            {pluralRu(visibleCount, 'автобус', 'автобуса', 'автобусов')}
+            {showingFallbackAll ? ' в городе' : ' на линии'} · {snapshot.bishkekTime}
           </p>
         </div>
 
-        <div className="rounded-full bg-[#121214] border border-white/[0.08] p-0.5 flex items-center">
+        <div className="shrink-0 rounded-full bg-[#121214] border border-white/[0.08] p-0.5 flex items-center">
           {(
             [
               { id: 'TO_COLLEGE', label: 'В колледж' },
@@ -95,7 +95,7 @@ export function RadarView({ snapshot }: RadarViewProps) {
                   haptics.select();
                   setDirectionOverride(dir.id);
                 }}
-                className={`h-8 px-3 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
+                className={`h-8 px-3 rounded-full text-[12px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   active ? 'bg-white text-black' : 'text-[#8E8E93] hover:text-white'
                 }`}
               >
