@@ -3,14 +3,14 @@
   &nbsp;Headway
 </h1>
 
-Personal daily commute autopilot for Bishkek, Kyrgyzstan, built as a Telegram Mini App, grammY Telegram Bot, and TypeScript API backed by Supabase PostgreSQL and deployed full-stack on Vercel.
+Personal daily commute autopilot for Bishkek, Kyrgyzstan — built as a Telegram Mini App, grammY Telegram Bot, and TypeScript API backed by Supabase PostgreSQL and deployed full-stack on Vercel.
 
-Headway combines live weather telemetry (`Open-Meteo`), live Bishkek traffic congestion (`2GIS` + `OSRM`), live municipal bus GPS positions (`2GIS ETA` + `e-meria.kg` route catalog), personal class schedules, modular morning routines, and 1-tap crowding feedback into a single decision for each phase of the day:
+Headway combines live weather (`Open-Meteo`), live Bishkek traffic congestion (`2GIS` + `OSRM`), live municipal bus GPS (`2GIS ETA` + `e-meria.kg` route catalog), a dark OLED transit map (`Leaflet` + `OpenStreetMap`), personal class schedules, morning prep modules, and 1-tap crowding feedback into a single decision for each part of the day:
 
-- **Evening (`NIGHT_PREP`)**: Reverse-calculates tomorrow's alarm and door-exit time from the first class, enabled morning routine modules, traffic forecast, and weather buffer.
-- **Morning (`MORNING_COUNTDOWN`)**: Live door-exit countdown, top-ranked stop and bus (preferring trailing vehicles in a bunching pair), and one-tap `+5 / +10 / +15 min` delay recalculation.
-- **In-transit (`ON_THE_WAY`)**: Step-by-step timeline, instant Plan B skip to the next viable bus or Yandex Go deep-link, and 1-tap crowding feedback on arrival.
-- **Post-class (`AT_COLLEGE_EXIT`)**: Evaluates 15-minute departure windows over the next 2.5 hours against Bishkek's hourly traffic profile to decide whether leaving now or waiting saves time and crowding.
+- **Today (`Сегодня`)**: Clear primary action for the current phase (evening alarm, morning door-exit countdown, active ride tracker, post-class departure advice, or day-off one-off calculator), an interactive live map preview, and a 3-row journey summary (bus, traffic, weather budget).
+- **Live Map (`Карта`)**: Interactive dark OLED Bishkek map showing live moving buses with heading arrows, route filters, home/college/stop pins, distance/ETA on tap, and 1-tap Telegram arrival reminders.
+- **Road Home (`Дорога`)**: Evaluates 15-minute departure slots against Bishkek's hourly traffic profile to show whether leaving now or waiting saves time and crowding, with 1-tap Telegram reminders.
+- **Profile (`Профиль`)**: Address search and tap-on-map pin picker for Home and College (`/api/v1/geocode`), real-time weekly schedule editor, morning prep timers, per-direction stops, and Telegram reminder timing.
 
 ## Monorepo Architecture
 
@@ -22,17 +22,17 @@ Headway combines live weather telemetry (`Open-Meteo`), live Bishkek traffic con
 │   └── engine/           # Pure deterministic commute math, Zod contracts, Vitest suite
 ├── apps/
 │   ├── api/              # Fastify v5, Prisma (PostgreSQL / Supabase), grammY bot (webhook + polling)
-│   └── web/              # React 19, Vite, Tailwind CSS v4, Motion, TanStack Query v5, Zustand
+│   └── web/              # React 19, Vite, Tailwind CSS v4, Leaflet, Motion, TanStack Query v5, Zustand
 ├── docs/
-│   └── ADAPTERS.md       # Live Bishkek feed endpoints, caching policy, and fallback chains
+│   └── ADAPTERS.md       # Live Bishkek feed endpoints, caching policy, geocoding and fallback chains
 └── vercel.json           # Single-domain Full Vercel routing + serverless function packaging
 ```
 
 ## Production Architecture
 
-- **Frontend + API (Single Domain on Vercel)**: `apps/web` static bundle served from `/` and `apps/api` Fastify handlers served from `/api/*` via `api/index.mjs` (zero cross-origin latency).
+- **Frontend + API (Single Domain on Vercel)**: `apps/web` static bundle served from `/` and `apps/api` Fastify handlers served from `/api/*` via `api/index.mjs` (zero cross-origin latency, `leaflet` code-split into its own vendor chunk).
 - **Database (Supabase PostgreSQL)**: Prisma connected via Supavisor Transaction Pooler (`port 6543`, `?pgbouncer=true&connection_limit=1&sslmode=require`) with dedicated least-privilege role `headway_app` and Row Level Security enabled on all public tables.
-- **Telegram Bot (Serverless Webhook)**: `POST /api/v1/telegram/webhook` verified with `X-Telegram-Bot-Api-Secret-Token` (`crypto.timingSafeEqual`).
+- **Telegram Bot (Serverless Webhook)**: `POST /api/v1/telegram/webhook` verified with `X-Telegram-Bot-Api-Secret-Token` (`crypto.timingSafeEqual`), HTML-formatted messages, and commands `/start`, `/now`, `/tomorrow`, `/home`, `/settings`, `/help`.
 - **Scheduled Jobs (Supabase `pg_cron` + `pg_net`)**:
   - `headway-traffic-snapshot` (`*/10 * * * *`): calls `POST /api/v1/cron/traffic-snapshot` with `CRON_SECRET`.
   - `headway-commute-dispatch` (`* 0-17 * * *`, 06:00–23:59 Bishkek): calls `POST /api/v1/cron/dispatch` with `CRON_SECRET` to deliver scheduled reminders, evening check-ins, and post-class exit prompts.
@@ -67,3 +67,7 @@ pnpm build         # Production builds for all workspace packages
 ## Environment Variables
 
 See [`.env.example`](.env.example) and [`docs/ADAPTERS.md`](docs/ADAPTERS.md) for all configuration keys (`DATABASE_URL`, `DIRECT_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBAPP_URL`, `TELEGRAM_WEBHOOK_SECRET`, `CRON_SECRET`, `EMERIA_CATALOG_URL`, `TWOGIS_ETA_VIEWPORT_URL`, `TWOGIS_JAM_SCORES_URL`, `OSRM_ROUTE_URL`).
+
+## License
+
+[MIT](LICENSE)
