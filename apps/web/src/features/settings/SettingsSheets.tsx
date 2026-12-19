@@ -8,6 +8,7 @@ import type {
 import { Check, MapPin, Minus, Plus, Search, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { BottomSheet } from '../../components/ui/BottomSheet';
+import { PlaceMapPicker } from '../../components/ui/PlaceMapPicker';
 import {
   useCreateRoutineModule,
   useCreateStop,
@@ -121,15 +122,35 @@ export function SettingsSheets({ snapshot }: SettingsSheetsProps) {
             ))}
           </div>
 
-          <div className="rounded-2xl bg-[#1B1B1F] border border-white/[0.06] px-3.5 py-3 flex items-center justify-between gap-2">
+          <PlaceMapPicker
+            lat={placeTab === 'HOME' ? snapshot.user.homeLat : snapshot.user.collegeLat}
+            lng={placeTab === 'HOME' ? snapshot.user.homeLng : snapshot.user.collegeLng}
+            accent={placeTab === 'HOME' ? 'home' : 'college'}
+            onPick={(lat, lng) => {
+              haptics.medium();
+              if (placeTab === 'HOME') {
+                updateSettings.mutate(
+                  { homeLat: lat, homeLng: lng },
+                  { onSuccess: () => showToast('Точка дома обновлена на карте') }
+                );
+              } else {
+                updateSettings.mutate(
+                  { collegeLat: lat, collegeLng: lng },
+                  { onSuccess: () => showToast('Точка колледжа обновлена на карте') }
+                );
+              }
+            }}
+          />
+
+          <div className="rounded-2xl bg-[#1B1B1F] border border-white/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[12px] text-[#8E8E93]">
-                {placeTab === 'HOME' ? 'Текущая точка дома' : 'Текущая точка назначения'}
+              <p className="text-[11px] text-[#8E8E93]">
+                {placeTab === 'HOME' ? 'Координаты дома' : 'Координаты места учёбы'}
               </p>
-              <p className="text-[14px] font-semibold text-white truncate mt-0.5">
+              <p className="text-[13px] font-semibold text-white truncate mt-0.5 tabular-nums">
                 {placeTab === 'HOME'
                   ? `${snapshot.user.homeLat.toFixed(4)}, ${snapshot.user.homeLng.toFixed(4)}`
-                  : `${snapshot.user.collegeName} (${snapshot.user.collegeLat.toFixed(4)}, ${snapshot.user.collegeLng.toFixed(4)})`}
+                  : `${snapshot.user.collegeName} · ${snapshot.user.collegeLat.toFixed(4)}, ${snapshot.user.collegeLng.toFixed(4)}`}
               </p>
             </div>
             <MapPin className="w-4 h-4 text-[#F5A623] shrink-0" />

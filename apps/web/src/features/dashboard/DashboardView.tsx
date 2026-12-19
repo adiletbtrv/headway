@@ -25,7 +25,7 @@ import {
   useToggleRoutine,
   useTripAction,
 } from '../../lib/api';
-import { crowdingBadge, findNextClassDay, trafficTrendLabel } from '../../lib/format';
+import { crowdingBadge, findNextClassDay, pluralRu, trafficTrendLabel } from '../../lib/format';
 import { haptics, openExternalLink } from '../../lib/telegram';
 import { useUiStore } from '../../store/ui-store';
 import { DashboardSheets } from './DashboardSheets';
@@ -464,9 +464,9 @@ export function DashboardView({ snapshot }: DashboardViewProps) {
             <span className="h-2 w-2 rounded-full bg-[#32D74B] shrink-0" />
             <span className="text-[13px] font-semibold text-white truncate">
               {trackedOnlineCount > 0
-                ? `${trackedOnlineCount} автобусов на линии`
+                ? `${pluralRu(trackedOnlineCount, 'автобус', 'автобуса', 'автобусов')} на линии`
                 : liveCount > 0
-                  ? `${liveCount} автобусов в Бишкеке`
+                  ? `${pluralRu(liveCount, 'автобус', 'автобуса', 'автобусов')} в Бишкеке`
                   : 'Карта маршрута Бишкек'}
             </span>
           </div>
@@ -501,7 +501,7 @@ export function DashboardView({ snapshot }: DashboardViewProps) {
               </p>
               <p className="text-[12px] text-[#8E8E93] truncate">
                 {best
-                  ? `${best.stopName} · пешком ${best.adjustedWalkMin}м`
+                  ? `${best.stopName} · ${best.adjustedWalkMin}м`
                   : 'Нажми, чтобы посмотреть остановки'}
               </p>
             </div>

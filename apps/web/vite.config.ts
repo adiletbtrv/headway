@@ -26,6 +26,7 @@ export default defineConfig({
           react: ['react', 'react-dom'],
           motion: ['motion'],
           query: ['@tanstack/react-query', 'zustand'],
+          leaflet: ['leaflet'],
         },
       },
     },

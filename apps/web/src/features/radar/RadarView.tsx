@@ -1,8 +1,9 @@
 import type { CommuteSnapshotResponse, LiveMapVehicle } from '@headway/engine';
-import { Clock, ExternalLink, Footprints, GraduationCap, Home, MapPin } from 'lucide-react';
+import { Bell, Clock, ExternalLink, Footprints, GraduationCap, Home, MapPin, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { LiveTransitMap, type MapFocusPoint } from '../../components/ui/LiveTransitMap';
-import { catchStatusLabel, crowdingBadge } from '../../lib/format';
+import { useCreateReminder } from '../../lib/api';
+import { catchStatusLabel, crowdingBadge, haversineKm, pluralRu } from '../../lib/format';
 import { haptics, openExternalLink } from '../../lib/telegram';
 import { useUiStore } from '../../store/ui-store';
 
@@ -14,6 +15,8 @@ interface RadarViewProps {
 export function RadarView({ snapshot }: RadarViewProps) {
   const directionOverride = useUiStore((s) => s.directionOverride);
   const setDirectionOverride = useUiStore((s) => s.setDirectionOverride);
+  const showToast = useUiStore((s) => s.showToast);
+  const createReminder = useCreateReminder();
 
   const activeDirection = directionOverride ?? snapshot.direction;
   const [routeFilter, setRouteFilter] = useState<string | null>(null);
@@ -30,13 +33,33 @@ export function RadarView({ snapshot }: RadarViewProps) {
     return Array.from(set).slice(0, 8);
   }, [snapshot.rankedStops]);
 
-  const visibleCount = useMemo(() => {
-    return (snapshot.liveVehicles ?? []).filter((v) => {
+  const { visibleCount, showingFallbackAll } = useMemo(() => {
+    const allLive = snapshot.liveVehicles ?? [];
+    const hasTracked = allLive.some((v) => v.isTrackedRoute);
+    const list = allLive.filter((v) => {
       if (routeFilter) return v.routeNumber === routeFilter;
-      if (showAllBuses) return true;
+      if (showAllBuses || !hasTracked) return true;
       return v.isTrackedRoute;
-    }).length;
+    });
+    return {
+      visibleCount: list.length,
+      showingFallbackAll: !routeFilter && !showAllBuses && !hasTracked && list.length > 0,
+    };
   }, [snapshot.liveVehicles, routeFilter, showAllBuses]);
+
+  const selectedBusMeta = useMemo(() => {
+    if (!selectedVehicle) return null;
+    const refStop = snapshot.rankedStops[0]?.stop ?? snapshot.stops[0] ?? null;
+    if (!refStop) return null;
+    const distKm = haversineKm(selectedVehicle.lat, selectedVehicle.lng, refStop.lat, refStop.lng);
+    const speedKmh = Math.max(15, selectedVehicle.speedKmh || 20);
+    const etaMin = Math.max(1, Math.round(((distKm * 1.28) / speedKmh) * 60));
+    return {
+      stopName: refStop.name,
+      distKm: Math.round(distKm * 10) / 10,
+      etaMin,
+    };
+  }, [selectedVehicle, snapshot.rankedStops, snapshot.stops]);
 
   const focusOn = (lat: number, lng: number, zoom = 15) => {
     haptics.light();
@@ -50,7 +73,8 @@ export function RadarView({ snapshot }: RadarViewProps) {
         <div>
           <h1 className="text-[20px] font-bold tracking-[-0.02em] text-white">Карта</h1>
           <p className="text-[12px] text-[#8E8E93] tabular-nums">
-            На карте: {visibleCount} автобусов · {snapshot.bishkekTime}
+            На карте: {pluralRu(visibleCount, 'автобус', 'автобуса', 'автобусов')}
+            {showingFallbackAll ? ' (весь город)' : ''} · {snapshot.bishkekTime}
           </p>
         </div>
 
@@ -171,24 +195,59 @@ export function RadarView({ snapshot }: RadarViewProps) {
           </button>
         </div>
 
-        {/* Floating selected bus info pill */}
+        {/* Floating selected bus info card with real distance/ETA & 1-tap reminder */}
         {selectedVehicle && (
-          <div className="absolute left-3 bottom-3 right-14 z-[400] rounded-2xl bg-[#141417]/95 border border-white/[0.14] px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-[14px] font-bold text-white tabular-nums">
-                Автобус №{selectedVehicle.routeNumber}
-              </p>
-              <p className="text-[11px] text-[#8E8E93] tabular-nums">
-                Скорость ~{selectedVehicle.speedKmh} км/ч · движется по маршруту
-              </p>
+          <div className="absolute left-3 bottom-3 right-14 z-[400] rounded-2xl bg-[#141417]/95 border border-white/[0.14] px-3.5 py-2.5 shadow-xl space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[14px] font-bold text-white tabular-nums">
+                  Автобус №{selectedVehicle.routeNumber}
+                  {selectedBusMeta ? ` · ~${selectedBusMeta.etaMin} мин` : ''}
+                </p>
+                <p className="text-[11px] text-[#8E8E93] tabular-nums truncate">
+                  {selectedBusMeta
+                    ? `${selectedBusMeta.distKm} км до «${selectedBusMeta.stopName}»`
+                    : `Скорость ~${selectedVehicle.speedKmh} км/ч`}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Закрыть карточку автобуса"
+                onClick={() => setSelectedVehicle(null)}
+                className="w-6 h-6 rounded-full bg-white/10 text-[#8E8E93] flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setSelectedVehicle(null)}
-              className="text-[11px] font-semibold text-[#F5A623] shrink-0 cursor-pointer"
-            >
-              Скрыть
-            </button>
+
+            {selectedBusMeta && selectedBusMeta.etaMin >= 3 && (
+              <button
+                type="button"
+                onClick={() => {
+                  haptics.medium();
+                  const remindAt = new Date(
+                    Date.now() + Math.max(1, selectedBusMeta.etaMin - 3) * 60_000
+                  ).toISOString();
+                  createReminder.mutate(
+                    {
+                      kind: 'MORNING_LEAVE',
+                      scheduledFor: remindAt,
+                      message: `Автобус №${selectedVehicle.routeNumber} подходит к «${selectedBusMeta.stopName}» — пора выходить.`,
+                    },
+                    {
+                      onSuccess: () => {
+                        haptics.success();
+                        showToast(`Напомню за 3 мин до №${selectedVehicle.routeNumber}`);
+                      },
+                    }
+                  );
+                }}
+                className="w-full h-8 rounded-xl bg-[#F5A623] text-black text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.98] cursor-pointer"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                Напомнить перед прибытием
+              </button>
+            )}
           </div>
         )}
       </section>

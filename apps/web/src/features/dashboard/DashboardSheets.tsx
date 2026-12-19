@@ -61,8 +61,8 @@ export function DashboardSheets({ snapshot }: DashboardSheetsProps) {
       <BottomSheet
         open={activeSheet === 'bus'}
         onClose={closeSheet}
-        title="Автобусы и альтернативы"
-        subtitle="Сортировка по времени до двери, интервалу и заполненности"
+        title="Ближайшие автобусы"
+        subtitle="Выбраны с учётом пути пешком и свободных мест"
       >
         <div className="space-y-2.5">
           {allOptions.length === 0 ? (
@@ -175,8 +175,8 @@ export function DashboardSheets({ snapshot }: DashboardSheetsProps) {
       <BottomSheet
         open={activeSheet === 'traffic'}
         onClose={closeSheet}
-        title="Пробки и прогноз пути"
-        subtitle={`Источник: ${snapshot.traffic.source === 'live' ? '2GIS Live' : 'Историческая модель Бишкека'}`}
+        title="Пробки и время в пути"
+        subtitle="Текущая ситуация на дорогах Бишкека и прогноз"
       >
         <div className="space-y-3">
           <div className="rounded-[20px] bg-[#1B1B1F] border border-white/[0.06] p-4 flex items-center justify-between">
@@ -271,8 +271,8 @@ export function DashboardSheets({ snapshot }: DashboardSheetsProps) {
       <BottomSheet
         open={activeSheet === 'delay'}
         onClose={closeSheet}
-        title="Задержался — пересчитать выход"
-        subtitle="Сдвигает окно посадки и сразу показывает ближайший реальный автобус"
+        title="Опаздываю — пересчитать выход"
+        subtitle="Выбери, на сколько задерживаешься, и Headway подберёт следующий автобус"
       >
         <div className="space-y-3">
           <div className="grid grid-cols-4 gap-2">
