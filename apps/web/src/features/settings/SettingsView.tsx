@@ -23,9 +23,10 @@ export function SettingsView({ snapshot }: SettingsViewProps) {
   const userDisplay = getTelegramUserDisplay(snapshot.user.firstName);
 
   const scheduleSummary = formatScheduleSummary(snapshot.schedule);
-  const enabledNames = snapshot.routineModules
-    .filter((m) => m.isEnabled && m.durationMin > 0)
-    .map((m) => m.title);
+  const enabledModules = snapshot.routineModules.filter((m) => m.isEnabled && m.durationMin > 0);
+  const totalPrepMin =
+    snapshot.user.basePrepMin + enabledModules.reduce((acc, m) => acc + m.durationMin, 0);
+  const enabledNames = enabledModules.map((m) => m.title);
   const prepSummary =
     enabledNames.length > 0
       ? `База ${snapshot.user.basePrepMin}м · ${enabledNames.slice(0, 2).join(', ')}`
@@ -42,7 +43,7 @@ export function SettingsView({ snapshot }: SettingsViewProps) {
       sheet: 'settings-places',
       icon: Home,
       title: 'Дом и место учёбы',
-      subtitle: `Маршрут до ${snapshot.user.collegeName}`,
+      subtitle: snapshot.user.collegeName,
       value: 'Изменить',
     },
     {
@@ -57,13 +58,13 @@ export function SettingsView({ snapshot }: SettingsViewProps) {
       icon: Clock,
       title: 'Утренние сборы',
       subtitle: prepSummary,
-      value: `${snapshot.wakeUpPlan?.prepTotalMin ?? snapshot.user.basePrepMin} мин`,
+      value: `${totalPrepMin} мин`,
     },
     {
       sheet: 'settings-stops',
       icon: MapPin,
       title: 'Мои остановки',
-      subtitle: 'Откуда садишься в колледж и домой',
+      subtitle: 'В колледж и обратно домой',
       value: `${snapshot.stops.length} ост.`,
     },
   ];
@@ -145,7 +146,7 @@ export function SettingsView({ snapshot }: SettingsViewProps) {
                   Напоминания в Telegram
                 </p>
                 <p className="text-[12px] text-[#8E8E93] truncate">
-                  Вечером будильник · утром за {snapshot.user.morningLeadMin} мин до выхода
+                  Будильник вечером · выход за {snapshot.user.morningLeadMin}м
                 </p>
               </div>
             </div>

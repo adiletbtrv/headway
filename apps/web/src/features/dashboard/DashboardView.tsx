@@ -56,6 +56,7 @@ export function DashboardView({ snapshot }: DashboardViewProps) {
   const best = snapshot.bestOption;
   const plan = snapshot.wakeUpPlan;
   const currentDirection = directionOverride ?? snapshot.direction;
+  const liveCount = (snapshot.liveVehicles ?? []).length;
   const trackedOnlineCount = (snapshot.liveVehicles ?? []).filter((v) => v.isTrackedRoute).length;
 
   const activeExitSlot =
@@ -456,18 +457,20 @@ export function DashboardView({ snapshot }: DashboardViewProps) {
       >
         <LiveTransitMap snapshot={snapshot} compact />
 
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[500] h-16 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
 
-        <div className="pointer-events-none absolute bottom-3 inset-x-3 flex items-center justify-between gap-2">
+        <div className="pointer-events-none absolute bottom-3 inset-x-3 z-[500] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="h-2 w-2 rounded-full bg-[#32D74B] shrink-0" />
             <span className="text-[13px] font-semibold text-white truncate">
               {trackedOnlineCount > 0
                 ? `${trackedOnlineCount} автобусов на линии`
-                : 'Карта маршрута Бишкек'}
+                : liveCount > 0
+                  ? `${liveCount} автобусов в Бишкеке`
+                  : 'Карта маршрута Бишкек'}
             </span>
           </div>
-          <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-white/14 backdrop-blur-md px-3 py-1 text-[12px] font-semibold text-white">
+          <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-black/70 border border-white/15 px-3 py-1 text-[12px] font-semibold text-white">
             <MapIcon className="w-3.5 h-3.5 text-[#F5A623]" />
             Карта
           </span>
@@ -498,7 +501,7 @@ export function DashboardView({ snapshot }: DashboardViewProps) {
               </p>
               <p className="text-[12px] text-[#8E8E93] truncate">
                 {best
-                  ? `${best.stopName} · ${best.adjustedWalkMin} мин пешком`
+                  ? `${best.stopName} · пешком ${best.adjustedWalkMin}м`
                   : 'Нажми, чтобы посмотреть остановки'}
               </p>
             </div>

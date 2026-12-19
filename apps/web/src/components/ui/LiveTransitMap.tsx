@@ -28,21 +28,22 @@ function escapeHtml(text: string): string {
     .replaceAll('"', '&quot;');
 }
 
-function createPlaceIcon(label: string, accent: 'home' | 'college'): L.DivIcon {
+function createPlaceIcon(label: string, accent: 'home' | 'college', compact = false): L.DivIcon {
   const isCollege = accent === 'college';
   const bg = isCollege ? '#F5A623' : '#FFFFFF';
   const fg = '#000000';
   const glyph = isCollege
     ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c0 2 3 3 6 3s6-1 6-3v-5"/></svg>'
     : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+  const shortLabel = compact && label.length > 14 ? `${label.slice(0, 12)}…` : label;
 
   return L.divIcon({
     className: 'headway-place-marker',
-    html: `<div style="display:flex;align-items:center;gap:5px;transform:translate(-14px,-14px);white-space:nowrap;">
+    html: `<div style="display:flex;flex-direction:column;align-items:center;gap:4px;transform:translate(-50%,-100%);white-space:nowrap;">
+      <span style="background:rgba(14,14,17,0.92);color:#fff;font-size:10px;font-weight:600;padding:2px 7px;border-radius:9999px;border:1px solid rgba(255,255,255,0.14);box-shadow:0 2px 10px rgba(0,0,0,0.65);">${escapeHtml(shortLabel)}</span>
       <div style="width:28px;height:28px;border-radius:9999px;background:${bg};color:${fg};display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,0.65);border:2px solid rgba(0,0,0,0.65);">${glyph}</div>
-      <span style="background:rgba(14,14,17,0.88);color:#fff;font-size:11px;font-weight:600;padding:3px 7px;border-radius:9999px;border:1px solid rgba(255,255,255,0.12);box-shadow:0 2px 10px rgba(0,0,0,0.55);">${escapeHtml(label)}</span>
     </div>`,
-    iconSize: [28, 28],
+    iconSize: [0, 0],
     iconAnchor: [0, 0],
   });
 }
@@ -126,10 +127,11 @@ export const LiveTransitMap = memo(function LiveTransitMap({
       keyboard: !compact,
     });
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      subdomains: 'abcd',
+    map.attributionControl?.setPrefix(false);
+
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      attribution: '&copy; OSM &copy; CARTO',
+      attribution: '&copy; OpenStreetMap',
     }).addTo(map);
 
     const layer = L.layerGroup().addTo(map);
@@ -183,12 +185,12 @@ export const LiveTransitMap = memo(function LiveTransitMap({
 
     // Home & College pins.
     L.marker([user.homeLat, user.homeLng], {
-      icon: createPlaceIcon('Дом', 'home'),
+      icon: createPlaceIcon('Дом', 'home', compact),
       zIndexOffset: 200,
     }).addTo(layer);
 
     L.marker([user.collegeLat, user.collegeLng], {
-      icon: createPlaceIcon(user.collegeName, 'college'),
+      icon: createPlaceIcon(user.collegeName, 'college', compact),
       zIndexOffset: 200,
     }).addTo(layer);
 
@@ -202,10 +204,12 @@ export const LiveTransitMap = memo(function LiveTransitMap({
       }).addTo(layer);
     }
 
-    // Live buses filtered by user preference.
-    const vehicles = (snapshot.liveVehicles ?? []).filter((v) => {
+    // Live buses filtered by user preference (auto-falls back to all live buses when 0 tracked buses are active late at night).
+    const allLive = snapshot.liveVehicles ?? [];
+    const hasTracked = allLive.some((v) => v.isTrackedRoute);
+    const vehicles = allLive.filter((v) => {
       if (routeFilter) return v.routeNumber === routeFilter;
-      if (showAllBuses) return true;
+      if (showAllBuses || !hasTracked) return true;
       return v.isTrackedRoute;
     });
 
@@ -231,7 +235,7 @@ export const LiveTransitMap = memo(function LiveTransitMap({
       ]);
       if (bestStop) bounds.extend([bestStop.lat, bestStop.lng]);
       map.fitBounds(bounds, {
-        padding: compact ? [26, 26] : [44, 44],
+        padding: compact ? [42, 42] : [56, 56],
         maxZoom: compact ? 13 : 14,
         animate: false,
       });
@@ -250,7 +254,7 @@ export const LiveTransitMap = memo(function LiveTransitMap({
   return (
     <div
       ref={containerRef}
-      className={`w-full h-full bg-[#0B0C0F] ${className}`}
+      className={`headway-dark-map w-full h-full bg-[#0B0C0F] ${className}`}
       aria-label="Живая карта транспорта Бишкека"
     />
   );

@@ -6,6 +6,10 @@
   font-family: inherit !important;
 }
 
+.headway-dark-map .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(86%) contrast(96%) saturate(38%);
+}
+
 .leaflet-control-attribution {
   background: rgba(0, 0, 0, 0.55) !important;
   color: rgba(255, 255, 255, 0.35) !important;
