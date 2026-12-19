@@ -78,7 +78,15 @@ describe('Headway REST API', () => {
     if (parsed.success) {
       expect(parsed.data.bestOption?.routeNumber).toBeTruthy();
       expect(parsed.data.rankedStops.length).toBeGreaterThan(0);
+      expect(Array.isArray(parsed.data.liveVehicles)).toBe(true);
     }
+
+    const geocodeRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/geocode?q=' + encodeURIComponent('Анкара'),
+    });
+    expect(geocodeRes.statusCode).toBe(200);
+    expect(geocodeRes.json().results.length).toBeGreaterThan(0);
 
     const catalogRes = await app.inject({ method: 'GET', url: '/api/v1/transport/catalog' });
     expect(catalogRes.statusCode).toBe(200);

@@ -298,6 +298,17 @@ export const UserSettingsSchema = z.object({
 });
 export type UserSettings = z.infer<typeof UserSettingsSchema>;
 
+export const LiveMapVehicleSchema = z.object({
+  id: z.string(),
+  routeNumber: z.string(),
+  lat: z.number(),
+  lng: z.number(),
+  azimuth: z.number(),
+  speedKmh: z.number(),
+  isTrackedRoute: z.boolean(),
+});
+export type LiveMapVehicle = z.infer<typeof LiveMapVehicleSchema>;
+
 export const CommuteSnapshotResponseSchema = z.object({
   generatedAt: z.string(),
   bishkekTime: z.string(),
@@ -318,6 +329,7 @@ export const CommuteSnapshotResponseSchema = z.object({
   bestOption: ScoredBusOptionSchema.nullable(),
   alternatives: z.array(ScoredBusOptionSchema),
   rankedStops: z.array(RankedStopSchema),
+  liveVehicles: z.array(LiveMapVehicleSchema).default([]),
   departureOptimizer: DepartureOptimizationResultSchema,
   yandexGoUrl: z.string(),
   providerHealth: ProviderHealthSchema,
@@ -363,6 +375,11 @@ export const UpdateSettingsPayloadSchema = z.object({
   simulatorScenario: SimulatorScenarioSchema.optional(),
   phaseOverride: DayPhaseSchema.nullable().optional(),
   alarmLocked: z.boolean().optional(),
+  collegeName: z.string().trim().min(1).max(80).optional(),
+  collegeLat: z.number().min(42.6).max(43.1).optional(),
+  collegeLng: z.number().min(74.3).max(74.9).optional(),
+  homeLat: z.number().min(42.6).max(43.1).optional(),
+  homeLng: z.number().min(74.3).max(74.9).optional(),
 });
 
 export const UpsertSchedulePayloadSchema = z.object({

@@ -14,14 +14,21 @@ import { ensureUserWithDefaults } from '../services/user-service.js';
 
 const EDIT_THROTTLE_MS = 30_000;
 
+function esc(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
 function formatCrowdingLabel(level: 'FREE' | 'MODERATE' | 'PACKED'): string {
   switch (level) {
     case 'FREE':
       return 'свободно';
     case 'MODERATE':
-      return 'умеренно';
+      return 'средне';
     case 'PACKED':
-      return 'битком';
+      return 'тесно';
   }
 }
 
@@ -52,10 +59,10 @@ export class HeadwayBot {
       kb.webApp('Открыть Headway', this.env.TELEGRAM_WEBAPP_URL).row();
     }
     if (includeQuickActions) {
-      kb.text('Вечерний чек-ин', 'nav:checkin')
-        .text('Когда выходить?', 'nav:morning')
+      kb.text('Когда выходить', 'nav:morning')
+        .text('Будильник', 'nav:checkin')
         .row()
-        .text('Выход домой', 'nav:home');
+        .text('Когда домой', 'nav:home');
     }
     return kb;
   }
@@ -65,33 +72,39 @@ export class HeadwayBot {
     keyboard: InlineKeyboard;
   } {
     const plan = snapshot.wakeUpPlan;
-    const lines = [
-      '● Вечерний чек-ин Headway',
-      '',
-      plan
-        ? `Будильник: ${plan.alarmTime} (выход в ${plan.plannedLeaveTime}, пара в ${plan.targetClassTime})`
-        : 'Завтра выходной — будильник не требуется.',
-      `Погода: ${snapshot.weather.tempC}°C, ${snapshot.weather.descriptionRu.toLowerCase()}`,
-      `Пробки: ${snapshot.traffic.index}/10 (в пути ~${snapshot.traffic.forecastRideMin} мин)`,
-      '',
-      'Отметь модули утренних сборов:',
-    ];
+    const temp = snapshot.weather.tempC > 0 ? `+${snapshot.weather.tempC}` : `${snapshot.weather.tempC}`;
+    const lines = ['<b>Будильник на завтра</b>', ''];
+
+    if (plan) {
+      lines.push(`Подъём: <b>${plan.alarmTime}</b>`);
+      lines.push(`Выход из дома: <b>${plan.plannedLeaveTime}</b> · пара в ${plan.targetClassTime}`);
+    } else {
+      lines.push('Завтра выходной — будильник не нужен.');
+    }
+
+    lines.push(
+      `Погода: ${temp}°C, ${esc(snapshot.weather.descriptionRu.toLowerCase())} · пробки ${snapshot.traffic.index}/10`
+    );
+    lines.push('');
+    lines.push('<i>Отметь, что сделаешь утром — время пересчитается сразу:</i>');
 
     const kb = new InlineKeyboard();
     snapshot.routineModules.forEach((mod, idx) => {
-      const mark = mod.isEnabled ? '●' : '○';
+      const mark = mod.isEnabled ? '✓' : '○';
       const suffix = mod.durationMin > 0 ? ` +${mod.durationMin}м` : '';
       kb.text(`${mark} ${mod.title}${suffix}`, `rt:${mod.id}`);
       if (idx % 2 === 1) kb.row();
     });
     if (snapshot.routineModules.length % 2 === 1) kb.row();
 
-    kb.text(
-      snapshot.alarmLocked ? 'Снять фиксацию' : 'Зафиксировать будильник',
-      'alarm:lock'
-    ).row();
+    if (plan) {
+      kb.text(
+        snapshot.alarmLocked ? `✓ Будильник на ${plan.alarmTime}` : `Подтвердить ${plan.alarmTime}`,
+        'alarm:lock'
+      ).row();
+    }
     if (this.env.TELEGRAM_WEBAPP_URL.startsWith('https://')) {
-      kb.webApp('Открыть пульт', this.env.TELEGRAM_WEBAPP_URL);
+      kb.webApp('Открыть в Headway', this.env.TELEGRAM_WEBAPP_URL);
     }
 
     return { text: lines.join('\n'), keyboard: kb };
@@ -102,29 +115,27 @@ export class HeadwayBot {
     keyboard: InlineKeyboard;
   } {
     const best = snapshot.bestOption;
-    const lines = ['● Утренний трекер Headway', ''];
+    const lines = ['<b>Выезд сейчас</b>', ''];
 
     if (best) {
       const leaveLine =
         best.liveLeaveInMin <= 0
-          ? 'Выходи сейчас!'
-          : `Выход через ${Math.ceil(best.liveLeaveInMin)} мин`;
+          ? '<b>Пора выходить из дома</b>'
+          : `Выходи через <b>${Math.ceil(best.liveLeaveInMin)} мин</b>`;
       lines.push(leaveLine);
-      lines.push(`Остановка: ${best.stopName} (${best.adjustedWalkMin} мин пешком)`);
+      lines.push(`Остановка: <b>${esc(best.stopName)}</b> (${best.adjustedWalkMin} мин пешком)`);
       lines.push(
-        `Автобус: №${best.routeNumber} через ${Math.round(best.etaMinutes)} мин · ${formatCrowdingLabel(best.crowdingLevel)}`
+        `Автобус: <b>№${esc(best.routeNumber)}</b> через ${Math.round(best.etaMinutes)} мин · ${formatCrowdingLabel(best.crowdingLevel)}`
       );
       lines.push(
-        `Прибытие: ~${best.predictedArrivalTime}${best.isLate ? ` (опоздание ${best.lateByMin}м)` : ''}`
+        `Прибытие: ~<b>${best.predictedArrivalTime}</b>${best.isLate ? ` (опоздание ${best.lateByMin} мин)` : ''}`
       );
-      lines.push('');
-      lines.push(best.reasonText);
     } else {
-      lines.push('Нет ближайших рейсов по выбранным остановкам.');
+      lines.push('Сейчас рядом нет подходящих рейсов. Открой карту, чтобы посмотреть автобусы на линии.');
     }
 
     if (snapshot.delayOffsetMin > 0) {
-      lines.push(`Сдвиг: +${snapshot.delayOffsetMin} мин`);
+      lines.push(`<i>Учтён сдвиг +${snapshot.delayOffsetMin} мин</i>`);
     }
 
     const kb = new InlineKeyboard()
@@ -135,6 +146,10 @@ export class HeadwayBot {
       .text('Я вышел', 'trip:start')
       .text('Обновить', 'live:refresh');
 
+    if (this.env.TELEGRAM_WEBAPP_URL.startsWith('https://')) {
+      kb.row().webApp('Открыть на карте', this.env.TELEGRAM_WEBAPP_URL);
+    }
+
     return { text: lines.join('\n'), keyboard: kb };
   }
 
@@ -144,12 +159,14 @@ export class HeadwayBot {
   } {
     const opt = snapshot.departureOptimizer;
     const lines = [
-      '● Оптимизатор выезда домой',
+      '<b>Дорога домой</b>',
       '',
-      `Лучшее время выхода: ${opt.recommendedDepartureTime} (дома ~${opt.recommendedArrivalTime})`,
-      opt.minutesSaved > 0 ? `Экономия в дороге: ${opt.minutesSaved} мин` : 'Пробки сейчас умеренные',
+      `Лучше выехать в <b>${opt.recommendedDepartureTime}</b> (дома ~${opt.recommendedArrivalTime})`,
+      opt.minutesSaved > 0
+        ? `Экономия в пробках: <b>${opt.minutesSaved} мин</b>`
+        : 'Дорога сейчас свободная — можно ехать сразу.',
       '',
-      opt.verdictText,
+      `<i>${esc(opt.verdictText)}</i>`,
     ];
 
     const kb = new InlineKeyboard();
@@ -159,8 +176,11 @@ export class HeadwayBot {
     if (snapshot.bestOption) {
       const { routeNumber, stopId } = snapshot.bestOption;
       kb.text('Свободно', `fb:FREE:${routeNumber}:${stopId}`)
-        .text('Норм', `fb:MODERATE:${routeNumber}:${stopId}`)
-        .text('Битком', `fb:PACKED:${routeNumber}:${stopId}`);
+        .text('Средне', `fb:MODERATE:${routeNumber}:${stopId}`)
+        .text('Тесно', `fb:PACKED:${routeNumber}:${stopId}`);
+    }
+    if (this.env.TELEGRAM_WEBAPP_URL.startsWith('https://')) {
+      kb.row().webApp('Карта и график пробок', this.env.TELEGRAM_WEBAPP_URL);
     }
 
     return { text: lines.join('\n'), keyboard: kb };
@@ -179,16 +199,40 @@ export class HeadwayBot {
         ctx.from.first_name,
         ctx.chat ? String(ctx.chat.id) : undefined
       );
+      const snapshot = await this.orchestrator.getSnapshot(String(ctx.from.id), ctx.from.first_name);
+      const summaryLine =
+        snapshot.bestOption && snapshot.phase === 'MORNING_COUNTDOWN'
+          ? `Сейчас: выходи через <b>${Math.max(0, Math.ceil(snapshot.bestOption.liveLeaveInMin))} мин</b> на №${esc(snapshot.bestOption.routeNumber)} от «${esc(snapshot.bestOption.stopName)}».`
+          : snapshot.wakeUpPlan
+            ? `Ближайший будильник: <b>${snapshot.wakeUpPlan.alarmTime}</b> (выход в ${snapshot.wakeUpPlan.plannedLeaveTime}, пара в ${snapshot.wakeUpPlan.targetClassTime}).`
+            : 'Сегодня пар нет — можно спокойно отдыхать.';
+
       await ctx.reply(
-        '● Headway — автопилот ежедневных поездок по Бишкеку.\n\nВыбери действие или открой пульт:',
-        { reply_markup: this.buildLaunchKeyboard(true) }
+        `<b>Headway</b> · маршрут до ${esc(snapshot.user.collegeName)}\n\n${summaryLine}\n\nОткрой мини-приложение, чтобы видеть автобусы на карте в реальном времени и настроить свой маршрут:`,
+        { parse_mode: 'HTML', reply_markup: this.buildLaunchKeyboard(true) }
+      );
+    });
+
+    bot.command('help', async (ctx) => {
+      await ctx.reply(
+        [
+          '<b>Как пользоваться Headway</b>',
+          '',
+          '• <b>Сегодня</b> — сразу показывает, во сколько вставать или через сколько выходить.',
+          '• <b>Карта</b> — живые автобусы Бишкека, твои остановки, дом и колледж.',
+          '• <b>Дорога</b> — подскажет, когда выгоднее ехать домой без пробок.',
+          '• <b>Профиль</b> — здесь задаются адреса, расписание пар, утренние сборы и уведомления.',
+          '',
+          'Команды: /now · /tomorrow · /home · /settings',
+        ].join('\n'),
+        { parse_mode: 'HTML', reply_markup: this.buildLaunchKeyboard(false) }
       );
     });
 
     const handleTomorrow = async (ctx: {
       from?: { id: number; first_name: string };
       chat?: { id: number };
-      reply: (text: string, opts?: { reply_markup?: InlineKeyboard }) => Promise<unknown>;
+      reply: (text: string, opts?: { parse_mode?: 'HTML'; reply_markup?: InlineKeyboard }) => Promise<unknown>;
     }) => {
       if (!ctx.from) return;
       await ensureUserWithDefaults(
@@ -199,13 +243,13 @@ export class HeadwayBot {
       );
       const snapshot = await this.orchestrator.getSnapshot(String(ctx.from.id), ctx.from.first_name);
       const view = this.renderCheckinView(snapshot);
-      await ctx.reply(view.text, { reply_markup: view.keyboard });
+      await ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
     };
 
     const handleNow = async (ctx: {
       from?: { id: number; first_name: string };
       chat?: { id: number };
-      reply: (text: string, opts?: { reply_markup?: InlineKeyboard }) => Promise<unknown>;
+      reply: (text: string, opts?: { parse_mode?: 'HTML'; reply_markup?: InlineKeyboard }) => Promise<unknown>;
     }) => {
       if (!ctx.from) return;
       await ensureUserWithDefaults(
@@ -216,7 +260,7 @@ export class HeadwayBot {
       );
       const snapshot = await this.orchestrator.getSnapshot(String(ctx.from.id), ctx.from.first_name);
       const view = this.renderMorningView(snapshot);
-      await ctx.reply(view.text, { reply_markup: view.keyboard });
+      await ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
     };
 
     bot.command('checkin', handleTomorrow);
@@ -236,7 +280,7 @@ export class HeadwayBot {
         direction: 'TO_HOME',
       });
       const view = this.renderHomeView(snapshot);
-      await ctx.reply(view.text, { reply_markup: view.keyboard });
+      await ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
     });
 
     bot.command('settings', async (ctx) => {
@@ -248,8 +292,8 @@ export class HeadwayBot {
         ctx.chat ? String(ctx.chat.id) : undefined
       );
       await ctx.reply(
-        '● Настройки расписания, остановок, модулей сборов и уведомлений доступны в Mini App:',
-        { reply_markup: this.buildLaunchKeyboard(false) }
+        '<b>Настройки маршрута</b>\n\nАдреса дома и колледжа, расписание пар, остановки и уведомления настраиваются во вкладке <b>Профиль</b>:',
+        { parse_mode: 'HTML', reply_markup: this.buildLaunchKeyboard(false) }
       );
     });
 
@@ -262,21 +306,21 @@ export class HeadwayBot {
       const hydrated = await ensureUserWithDefaults(this.db, tgId, firstName, chatId);
 
       if (data === 'nav:checkin') {
-        const snapshot = await this.orchestrator.getSnapshot(tgId, firstName);
+        const snapshot = await this.orchestrator.getSnapshot(tgId, firstName, { hydrated });
         const view = this.renderCheckinView(snapshot);
         await ctx.answerCallbackQuery();
-        await ctx.reply(view.text, { reply_markup: view.keyboard });
+        await ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
         return;
       }
 
       if (data === 'nav:morning' || data === 'live:refresh') {
-        const snapshot = await this.orchestrator.getSnapshot(tgId, firstName);
+        const snapshot = await this.orchestrator.getSnapshot(tgId, firstName, { hydrated });
         const view = this.renderMorningView(snapshot);
         await ctx.answerCallbackQuery(data === 'live:refresh' ? 'Обновлено' : undefined);
         if (data === 'live:refresh' && chatId) {
           await this.safeEditMessage(ctx, chatId, view.text, view.keyboard, false);
         } else {
-          await ctx.reply(view.text, { reply_markup: view.keyboard });
+          await ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
         }
         return;
       }
@@ -284,10 +328,11 @@ export class HeadwayBot {
       if (data === 'nav:home') {
         const snapshot = await this.orchestrator.getSnapshot(tgId, firstName, {
           direction: 'TO_HOME',
+          hydrated,
         });
         const view = this.renderHomeView(snapshot);
         await ctx.answerCallbackQuery();
-        await ctx.reply(view.text, { reply_markup: view.keyboard });
+        await ctx.reply(view.text, { parse_mode: 'HTML', reply_markup: view.keyboard });
         return;
       }
 
@@ -317,16 +362,17 @@ export class HeadwayBot {
         });
         const snapshot = await this.orchestrator.getSnapshot(tgId, firstName);
         const view = this.renderCheckinView(snapshot);
-        await ctx.answerCallbackQuery(nextLocked ? 'Будильник зафиксирован' : 'Фиксация снята');
+        await ctx.answerCallbackQuery(nextLocked ? 'Будильник подтверждён' : 'Снято');
         if (chatId) {
           await this.safeEditMessage(ctx, chatId, view.text, view.keyboard, false);
         }
         if (nextLocked && snapshot.wakeUpPlan) {
           const tagLine = snapshot.user.autoAlarmTagEnabled
-            ? `\nALARM:${snapshot.wakeUpPlan.alarmTime}`
+            ? `\n<code>ALARM:${snapshot.wakeUpPlan.alarmTime}</code>`
             : '';
           await ctx.reply(
-            `● Будильник зафиксирован на ${snapshot.wakeUpPlan.alarmTime} (выход ${snapshot.wakeUpPlan.plannedLeaveTime}).${tagLine}`
+            `Будильник на <b>${snapshot.wakeUpPlan.alarmTime}</b> сохранён. Выход из дома в ${snapshot.wakeUpPlan.plannedLeaveTime}.${tagLine}`,
+            { parse_mode: 'HTML' }
           );
         }
         return;
@@ -354,9 +400,9 @@ export class HeadwayBot {
           where: { id: hydrated.profile.id },
           data: { tripStartedAt: new Date() },
         });
-        await ctx.answerCallbackQuery('Режим поездки включён');
+        await ctx.answerCallbackQuery('Хорошей дороги');
         await ctx.reply(
-          '● Режим «В пути» активирован. Когда приедешь, оцени загруженность автобуса в приложении.'
+          'Ты в пути. Когда доедешь, отметь в приложении, насколько свободно было в салоне — так прогноз станет точнее.'
         );
         return;
       }
@@ -371,12 +417,12 @@ export class HeadwayBot {
               kind: 'EXIT_SLOT',
               status: 'PENDING',
               scheduledFor: remindAt,
-              message: `● Пора собираться домой: выбранное окно выезда наступает через 10 мин.`,
+              message: 'Пора собираться домой — оптимальное время выезда через 10 мин.',
             },
           });
-          await ctx.answerCallbackQuery('Напоминание создано');
+          await ctx.answerCallbackQuery('Напоминание поставлено');
         } else {
-          await ctx.answerCallbackQuery('Некорректный слот');
+          await ctx.answerCallbackQuery('Некорректный интервал');
         }
         return;
       }
@@ -402,7 +448,7 @@ export class HeadwayBot {
               recordedAt: now,
             },
           });
-          await ctx.answerCallbackQuery('Оценка сохранена');
+          await ctx.answerCallbackQuery('Спасибо, учту на будущее');
         } else {
           await ctx.answerCallbackQuery();
         }
@@ -411,7 +457,12 @@ export class HeadwayBot {
   }
 
   private async safeEditMessage(
-    ctx: { editMessageText: (text: string, opts?: { reply_markup?: InlineKeyboard }) => Promise<unknown> },
+    ctx: {
+      editMessageText: (
+        text: string,
+        opts?: { parse_mode?: 'HTML'; reply_markup?: InlineKeyboard }
+      ) => Promise<unknown>;
+    },
     chatId: string,
     text: string,
     keyboard: InlineKeyboard,
@@ -423,7 +474,7 @@ export class HeadwayBot {
     if (enforceThrottle && prev && now - prev.updatedAt < EDIT_THROTTLE_MS) return;
 
     try {
-      await ctx.editMessageText(text, { reply_markup: keyboard });
+      await ctx.editMessageText(text, { parse_mode: 'HTML', reply_markup: keyboard });
       this.lastLiveTextByChat.set(chatId, { text, updatedAt: now });
     } catch {
       // Ignore Telegram "message is not modified" or stale callback message errors.
@@ -466,11 +517,10 @@ export class HeadwayBot {
     const bot = this.ensureBotInstance();
     if (!bot) return null;
     try {
-      const sent = await bot.api.sendMessage(
-        chatId,
-        text,
-        keyboard ? { reply_markup: keyboard } : undefined
-      );
+      const sent = await bot.api.sendMessage(chatId, text, {
+        parse_mode: 'HTML',
+        ...(keyboard ? { reply_markup: keyboard } : {}),
+      });
       return sent.message_id;
     } catch (err) {
       console.error(`Failed to send Telegram message to ${chatId}:`, err);
@@ -485,11 +535,8 @@ export class HeadwayBot {
   ): Promise<void> {
     const profile = await this.db.userProfile.findUnique({ where: { telegramUserId } });
     const chatId = profile?.chatId ?? telegramUserId;
-    const tagLine = includeTag ? `\nALARM:${alarmTime}` : '';
-    await this.sendMessage(
-      chatId,
-      `● Будильник Headway зафиксирован на ${alarmTime}.${tagLine}`
-    );
+    const tagLine = includeTag ? `\n<code>ALARM:${alarmTime}</code>` : '';
+    await this.sendMessage(chatId, `Будильник Headway на <b>${alarmTime}</b> подтверждён.${tagLine}`);
   }
 
   async sendEveningCheckinToUser(

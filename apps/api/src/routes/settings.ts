@@ -20,6 +20,26 @@ export interface SettingsRouteDeps {
   orchestrator: CommuteOrchestrator;
 }
 
+const GeocodeQuerySchema = z.object({
+  q: z.string().trim().min(2).max(120),
+});
+
+interface GeocodePlace {
+  label: string;
+  subtitle: string;
+  lat: number;
+  lng: number;
+}
+
+const BISHKEK_QUICK_PLACES: GeocodePlace[] = [
+  { label: 'Улан-2, Курманжан Датка 250', subtitle: 'Октябрьский район · Дом', lat: 42.845971, lng: 74.633908 },
+  { label: 'IT&Business College (Анкара 87, блок С)', subtitle: 'Октябрьский район · Колледж', lat: 42.856652, lng: 74.681345 },
+  { label: 'Университет Ала-Тоо (Тунгуч)', subtitle: 'ул. Анкара 1/8', lat: 42.8559, lng: 74.6808 },
+  { label: 'Политех (КГТУ им. Раззакова)', subtitle: 'пр. Ч. Айтматова 66', lat: 42.8451, lng: 74.5875 },
+  { label: 'ЦУМ / Чуй', subtitle: 'Центр Бишкека', lat: 42.8767, lng: 74.6101 },
+  { label: 'АУЦА (Асанбай)', subtitle: 'ул. Аалы Токомбаева 7/6', lat: 42.8112, lng: 74.6276 },
+];
+
 export async function registerSettingsRoutes(
   app: FastifyInstance,
   deps: SettingsRouteDeps
@@ -28,6 +48,55 @@ export async function registerSettingsRoutes(
   app.addHook('onSend', async (_request, reply, payload) => {
     reply.header('Cache-Control', 'no-store');
     return payload;
+  });
+
+  app.get('/api/v1/geocode', async (request, reply) => {
+    const parsed = GeocodeQuerySchema.safeParse(request.query);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Query must be at least 2 characters' });
+    }
+    const q = parsed.data.q;
+    const qLower = q.toLowerCase();
+    const localMatches = BISHKEK_QUICK_PLACES.filter(
+      (p) => p.label.toLowerCase().includes(qLower) || p.subtitle.toLowerCase().includes(qLower)
+    );
+
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3000);
+      const url =
+        'https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=kg&accept-language=ru' +
+        '&viewbox=74.45,42.96,74.75,42.78&bounded=1&q=' +
+        encodeURIComponent(`${q}, Бишкек`);
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'HeadwayCommute/1.0' },
+        signal: controller.signal,
+      }).finally(() => clearTimeout(timeout));
+
+      if (!res.ok) return { results: localMatches };
+      const rows = (await res.json()) as { lat: string; lon: string; display_name: string }[];
+      const remote: GeocodePlace[] = rows
+        .map((r) => {
+          const parts = r.display_name.split(',').map((s) => s.trim());
+          return {
+            label: parts.slice(0, 2).join(', '),
+            subtitle: parts.slice(2, 4).join(', ') || 'Бишкек',
+            lat: Number(r.lat),
+            lng: Number(r.lon),
+          };
+        })
+        .filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lng));
+
+      const merged = [...localMatches];
+      for (const item of remote) {
+        if (!merged.some((m) => Math.abs(m.lat - item.lat) < 0.0005 && Math.abs(m.lng - item.lng) < 0.0005)) {
+          merged.push(item);
+        }
+      }
+      return { results: merged.slice(0, 6) };
+    } catch {
+      return { results: localMatches };
+    }
   });
 
   app.get('/api/v1/settings', async (request) => {
@@ -68,6 +137,11 @@ export async function registerSettingsRoutes(
           : {}),
         ...(body.data.phaseOverride !== undefined ? { phaseOverride: body.data.phaseOverride } : {}),
         ...(body.data.alarmLocked !== undefined ? { alarmLocked: body.data.alarmLocked } : {}),
+        ...(body.data.collegeName !== undefined ? { collegeName: body.data.collegeName } : {}),
+        ...(body.data.collegeLat !== undefined ? { collegeLat: body.data.collegeLat } : {}),
+        ...(body.data.collegeLng !== undefined ? { collegeLng: body.data.collegeLng } : {}),
+        ...(body.data.homeLat !== undefined ? { homeLat: body.data.homeLat } : {}),
+        ...(body.data.homeLng !== undefined ? { homeLng: body.data.homeLng } : {}),
       },
     });
 

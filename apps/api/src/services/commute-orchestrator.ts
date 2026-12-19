@@ -242,6 +242,13 @@ export class CommuteOrchestrator {
       Math.round(ranking.bestOption?.doorToDoorMin ?? traffic.forecastRideMin + 9)
     );
 
+    const trackedRoutes = new Set(
+      hydrated.stops.flatMap((s) => s.routeNumbers.map((r) => r.trim()))
+    );
+    const liveVehicles =
+      this.providers.transport.getLiveVehicles?.(trackedRoutes, hydrated.stops, user.providerMode) ??
+      [];
+
     return {
       generatedAt: now.toISOString(),
       bishkekTime: formatHHMM(now),
@@ -262,6 +269,7 @@ export class CommuteOrchestrator {
       bestOption: ranking.bestOption,
       alternatives: ranking.alternatives,
       rankedStops: ranking.rankedStops,
+      liveVehicles,
       departureOptimizer,
       yandexGoUrl: ranking.yandexGoUrl,
       providerHealth: {

@@ -1,6 +1,8 @@
 import {
   toBishkekParts,
   type BusArrival,
+  type LiveMapVehicle,
+  type ProviderMode,
   type StopConfig,
   type TransportCatalogResponse,
   type TransportCatalogRoute,
@@ -544,6 +546,54 @@ export class MeninShaarymAdapter implements ITransportProvider {
       this.lastDetail = 'Резервный симулятор';
       return sim;
     }
+  }
+
+  getLiveVehicles(
+    trackedRoutes: Set<string>,
+    stops: StopConfig[],
+    mode: ProviderMode
+  ): LiveMapVehicle[] {
+    const cached = this.liveGpsCache?.devices ?? [];
+    if (mode !== 'SIMULATOR' && cached.length > 0) {
+      const tracked: LiveMapVehicle[] = [];
+      const others: LiveMapVehicle[] = [];
+      for (const dev of cached) {
+        const isTrackedRoute = trackedRoutes.has(dev.routeNumber);
+        const item: LiveMapVehicle = {
+          id: dev.deviceId,
+          routeNumber: dev.routeNumber,
+          lat: dev.lat,
+          lng: dev.lng,
+          azimuth: Math.round(dev.azimuth),
+          speedKmh: Math.round(dev.speedMps * 3.6),
+          isTrackedRoute,
+        };
+        if (isTrackedRoute) tracked.push(item);
+        else if (others.length < 40) others.push(item);
+      }
+      return [...tracked.slice(0, 60), ...others];
+    }
+
+    // Fallback marker positions near configured stops when fleet is in depot or simulator mode.
+    const t = (Date.now() / 1000) % 120;
+    const synthetic: LiveMapVehicle[] = [];
+    stops.slice(0, 4).forEach((stop, sIdx) => {
+      stop.routeNumbers.slice(0, 2).forEach((route, rIdx) => {
+        const progress = ((t + sIdx * 23 + rIdx * 47) % 120) / 120;
+        const offsetLat = (0.006 - progress * 0.008) * (stop.direction === 'TO_COLLEGE' ? -1 : 1);
+        const offsetLng = (0.012 - progress * 0.016) * (stop.direction === 'TO_COLLEGE' ? -1 : 1);
+        synthetic.push({
+          id: `sim-${stop.id}-${route}-${rIdx}`,
+          routeNumber: route,
+          lat: Number((stop.lat + offsetLat).toFixed(5)),
+          lng: Number((stop.lng + offsetLng).toFixed(5)),
+          azimuth: stop.direction === 'TO_COLLEGE' ? 68 : 248,
+          speedKmh: 22,
+          isTrackedRoute: true,
+        });
+      });
+    });
+    return synthetic;
   }
 
   status(): ProviderStatusInfo {

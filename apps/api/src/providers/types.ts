@@ -1,6 +1,7 @@
 import type {
   BusArrival,
   DataSource,
+  LiveMapVehicle,
   ProviderMode,
   SimulatorScenario,
   StopConfig,
@@ -40,6 +41,7 @@ export interface TransportContext extends ProviderContext {
 
 export interface ITransportProvider {
   getArrivals(ctx: TransportContext): Promise<BusArrival[]>;
+  getLiveVehicles?: (trackedRoutes: Set<string>, stops: StopConfig[], mode: ProviderMode) => LiveMapVehicle[];
   getCatalog?: () => Promise<TransportCatalogResponse>;
   status(): ProviderStatusInfo;
 }
