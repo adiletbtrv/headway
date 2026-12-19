@@ -88,7 +88,7 @@ export const DepartureChart = memo(function DepartureChart({
                 className={`text-[10px] tabular-nums ${
                   isSelected || slot.isRecommended
                     ? 'text-white font-semibold'
-                    : 'text-[#6E6E74]'
+                    : 'text-[#8E8E93]'
                 }`}
               >
                 {idx % 2 === 0 ? slot.departureTime.slice(0, 5) : ''}

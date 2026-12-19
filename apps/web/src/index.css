@@ -31,8 +31,8 @@
   --border-glass: rgba(255, 255, 255, 0.1);
   --pill-active: rgba(255, 255, 255, 0.12);
   --text-primary: #ffffff;
-  --text-secondary: #8e8e93;
-  --text-muted: #5e5e64;
+  --text-secondary: #98989f;
+  --text-muted: #82828a;
   --accent-amber: #f5a623;
   --status-free: #32d74b;
   --status-warn: #f5a623;
@@ -44,9 +44,11 @@ body,
 #root {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+  font-family: 'Golos Text', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
   min-height: 100dvh;
   overflow-x: clip;
+  caret-color: var(--accent-amber);
+  accent-color: var(--accent-amber);
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
 }
@@ -80,12 +82,11 @@ select:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-pulse,
+  .animate-spin {
+    animation: none;
   }
 }

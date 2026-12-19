@@ -169,13 +169,13 @@ export function SettingsView({ snapshot }: SettingsViewProps) {
             haptics.light();
             openSheet('settings-providers');
           }}
-          className="inline-flex items-center gap-1.5 text-[12px] text-[#6E6E74] hover:text-[#A1A1AA] transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 py-1.5 px-3 text-[12px] text-[#8E8E93] hover:text-white transition-colors cursor-pointer"
         >
           <SlidersHorizontal className="w-3.5 h-3.5" />
           Диагностика и тест-режим
         </button>
 
-        <div className="flex items-center justify-center gap-2 text-[12px] text-[#5E5E64]">
+        <div className="flex items-center justify-center gap-2 text-[12px] text-[#82828A]">
           <HeadwayLogo variant="mark" size={16} />
           <span>Headway · Бишкек</span>
         </div>

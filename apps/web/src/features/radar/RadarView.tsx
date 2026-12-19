@@ -214,9 +214,9 @@ export function RadarView({ snapshot }: RadarViewProps) {
                 type="button"
                 aria-label="Закрыть карточку автобуса"
                 onClick={() => setSelectedVehicle(null)}
-                className="w-6 h-6 rounded-full bg-white/10 text-[#8E8E93] flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white/10 text-[#A1A1AA] hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
